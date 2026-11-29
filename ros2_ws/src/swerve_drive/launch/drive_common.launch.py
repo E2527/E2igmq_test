@@ -18,6 +18,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
+from swerve_drive.robot_config import override_params, ROBOT_NODES
 
 
 def _not(name):
@@ -53,7 +54,10 @@ def generate_launch_description():
 
         # 手で操縦する指令と、自動操縦の指令をまとめる(手で操縦する方が優先)
         Node(package='swerve_drive', executable='cmd_vel_mux', name='cmd_vel_mux',
-             output='screen'),
+             parameters=override_params('cmd_vel_mux'), output='screen'),
+        # ロボットコンソールの「設定」タブで変えた設定を、この機械に保存する(足回りと同じ機械で)
+        Node(package='swerve_drive', executable='config_store', name='config_store_robot',
+             parameters=[{'nodes': ROBOT_NODES}], output='screen'),
 
         # 自分の位置を合わせる(AMCL)。シミュレーションでは、地図のノードは上の世界が起動している
         _include('robot_nav', 'localization.launch.py',

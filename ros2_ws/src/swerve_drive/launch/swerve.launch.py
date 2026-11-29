@@ -42,6 +42,7 @@ from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
+from swerve_drive.robot_config import override_params
 import yaml
 
 # drive_common.launch.py にそのまま渡す引数
@@ -70,7 +71,8 @@ def _modules(context):
     if interface:
         overrides['can_interface'] = interface
     return [Node(package='stm_bridge', executable='bridge', name='stm_bridge',
-                 parameters=[bridge_config, overrides], output='screen')]
+                 parameters=[bridge_config, *override_params('stm_bridge'), overrides],
+                 output='screen')]
 
 
 def generate_launch_description():
@@ -95,7 +97,7 @@ def generate_launch_description():
 
         # 足回りの計算(/cmd_vel → 各モジュール、各モジュール → /odom)
         Node(package='swerve_drive', executable='swerve_node', name='swerve_drive',
-             parameters=[swerve_config], output='screen'),
+             parameters=[swerve_config, *override_params('swerve_drive')], output='screen'),
 
         # 実機のふり / 実機とつなぐ
         OpaqueFunction(function=_modules),

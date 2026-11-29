@@ -30,6 +30,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
+from swerve_drive.robot_config import GAMEPAD_NODES, override_params
 
 
 def generate_launch_description():
@@ -57,9 +58,16 @@ def generate_launch_description():
 
         # ゲームパッド → /joy → cmd_vel_teleop(LB を押している間だけ。config/joy.yaml)
         Node(package='joy', executable='joy_node', name='joy_node',
-             parameters=[joy_config], condition=IfCondition(LaunchConfiguration('joy'))),
+             parameters=[joy_config, *override_params('joy_node')],
+             condition=IfCondition(LaunchConfiguration('joy'))),
         Node(package='teleop_twist_joy', executable='teleop_node', name='teleop_twist_joy_node',
-             parameters=[joy_config], remappings=[('cmd_vel', 'cmd_vel_teleop')],
+             parameters=[joy_config, *override_params('teleop_twist_joy_node')],
+             remappings=[('cmd_vel', 'cmd_vel_teleop')],
+             condition=IfCondition(LaunchConfiguration('joy'))),
+
+        # ゲームパッドの設定(「設定」タブ)を、ゲームパッドをつないだこの機械に保存する
+        Node(package='swerve_drive', executable='config_store', name='config_store_gamepad',
+             parameters=[{'nodes': GAMEPAD_NODES}], output='screen',
              condition=IfCondition(LaunchConfiguration('joy'))),
 
         # 実機で、PC で地図のノードと AMCL を動かすとき(nav でも amcl でも)

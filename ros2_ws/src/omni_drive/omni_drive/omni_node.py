@@ -28,7 +28,7 @@ from nav_msgs.msg import Odometry
 import rclpy
 from rclpy.node import Node
 from std_msgs.msg import Bool, Float32MultiArray
-from swerve_drive import robot_status
+from swerve_drive import live_params, robot_status
 from tf2_ros import TransformBroadcaster
 from visualization_msgs.msg import Marker, MarkerArray
 
@@ -68,6 +68,20 @@ class OmniNode(Node):
         self.odom_frame = p('odom_frame', 'odom').value
         self.base_frame = p('base_frame', 'base_link').value
         self.publish_tf = p('publish_tf', True).value
+        # ロボットコンソールの「設定」タブから、動いている途中で変えられる設定
+        kin = self.kinematics
+        count = len(self.wheel_signs)
+        live_params.attach(self, {
+            'max_wheel_speed': (live_params.positive,
+                                lambda v: setattr(kin, 'max_wheel_speed', v)),
+            'wheel_radius': (live_params.positive, lambda v: setattr(kin, 'wheel_radius', v)),
+            'wheel_sign': (lambda v: live_params.signs(v) or (
+                None if len(v) == count else f'{count} 個にしてください'),
+                lambda v: setattr(self, 'wheel_signs', [float(s) for s in v])),
+            'cmd_timeout_s': (live_params.positive, lambda v: setattr(self, 'cmd_timeout_s', v)),
+            'state_timeout_s': (live_params.positive,
+                                lambda v: setattr(self, 'state_timeout_s', v)),
+        })
         rate_hz = p('rate_hz', 50.0).value
 
         self.boards = sorted(set(ids))

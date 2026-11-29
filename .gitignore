@@ -14,3 +14,5 @@ __pycache__/
 *.pyc
 # STM32 のテスト(PC 用)のビルド結果
 firmware/**/test/test_firmware
+# ロボットコンソールの「設定」タブで保存した、機械ごとの設定
+ros2_ws/robot_config/*.yaml

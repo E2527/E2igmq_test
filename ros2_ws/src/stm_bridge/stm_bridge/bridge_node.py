@@ -18,6 +18,7 @@ import threading
 import time
 
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
+from rcl_interfaces.msg import SetParametersResult
 import rclpy
 from rclpy.node import Node
 from std_msgs.msg import Float32MultiArray
@@ -38,6 +39,7 @@ class StmBridge(Node):
         self.expected_state_hz = self.declare_parameter('expected_state_hz', 100.0).value
         for dev_id in self.device_ids:
             protocol.command_id(dev_id)  # ID の範囲を確認
+        self.add_on_set_parameters_callback(self.on_set_parameters)
 
         self.bus = None
         self.bus_lock = threading.Lock()
@@ -74,6 +76,24 @@ class StmBridge(Node):
         self.rx_thread.start()
         self.get_logger().info(
             f'can_interface={self.interface} device_ids={self.device_ids} rate={rate_hz}Hz')
+
+    LIVE = {'command_timeout_s': 'command_timeout_s', 'state_timeout_s': 'state_timeout_s',
+            'expected_state_hz': 'expected_state_hz'}
+
+    def on_set_parameters(self, params):
+        """ロボットコンソールの「設定」タブから変えられる設定(LIVE はすぐ使う、ほかは起動し直してから)."""
+        for param in params:
+            if param.name in self.LIVE and not (isinstance(param.value, (int, float))
+                                                and param.value > 0):
+                return SetParametersResult(successful=False, reason=f'{param.name}: 正の数にしてください')
+        later = []
+        for param in params:
+            if param.name in self.LIVE:
+                setattr(self, self.LIVE[param.name], float(param.value))
+            else:
+                later.append(param.name)
+        reason = ('保存して起動し直すと反映: ' + ', '.join(later)) if later else ''
+        return SetParametersResult(successful=True, reason=reason)
 
     def on_command(self, dev_id, msg):
         if not all(math.isfinite(v) for v in msg.data):

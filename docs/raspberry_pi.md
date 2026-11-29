@@ -64,7 +64,9 @@ STM_INTERFACE=serial:/dev/ttyACM0 docker compose --profile robot up -d drive  # 
 docker compose --profile robot logs -f drive                                 # ログを見る(Ctrl + C で抜ける)
 ```
 
-`restart: unless-stopped` なので、Pi を再起動しても自動で起動します。止めるときは `docker compose --profile robot stop drive`。
+`restart: unless-stopped` なので、Pi を再起動しても自動で起動します。
+
+**設定だけ変えるとき**は、イメージを作り直さなくてもよいです。PC のロボットコンソールの「設定」タブで値を変えて「保存」すると、Pi の `~/e2igmq_test/ros2_ws/robot_config/` に保存され、次に起動したときから使われます(`docker compose --profile robot restart drive` で起動し直す)。止めるときは `docker compose --profile robot stop drive`。
 
 ## 4. PC から Wi-Fi で操縦する
 

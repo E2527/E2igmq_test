@@ -33,7 +33,7 @@ from std_msgs.msg import Bool, Float32MultiArray
 from tf2_ros import TransformBroadcaster
 from visualization_msgs.msg import Marker, MarkerArray
 
-from . import robot_status
+from . import live_params, robot_status
 from .kinematics import cosine_scale, integrate_pose, Module, SwerveKinematics
 
 
@@ -61,6 +61,18 @@ class SwerveNode(Node):
         self.base_frame = p('base_frame', 'base_link').value
         self.publish_tf = p('publish_tf', True).value
         rate_hz = p('rate_hz', 50.0).value
+        # ロボットコンソールの「設定」タブから、動いている途中で変えられる設定
+        kin = self.kinematics
+        live_params.attach(self, {
+            'max_wheel_speed': (live_params.positive,
+                                lambda v: setattr(kin, 'max_wheel_speed', v)),
+            'wheel_radius': (live_params.positive, lambda v: setattr(kin, 'wheel_radius', v)),
+            'cmd_timeout_s': (live_params.positive, lambda v: setattr(self, 'cmd_timeout_s', v)),
+            'state_timeout_s': (live_params.positive,
+                                lambda v: setattr(self, 'state_timeout_s', v)),
+            'cosine_scale': (live_params.any_value,
+                             lambda v: setattr(self, 'use_cosine_scale', bool(v))),
+        })
 
         n = len(ids)
         self.cmd = (0.0, 0.0, 0.0)
