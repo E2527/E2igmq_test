@@ -36,8 +36,8 @@ amcl:
     laser_min_range: -1.0
     laser_likelihood_max_dist: 2.0
     max_beams: 60
-    min_particles: 500
-    max_particles: 2000
+    min_particles: 300              # 位置の候補の数(多いほど正確だが重い。小さいフィールドなので少なめ)
+    max_particles: 1000
     update_min_d: 0.1               # これだけ動いたら位置を合わせ直す [m]
     update_min_a: 0.1               # [rad]
     resample_interval: 1
@@ -107,7 +107,7 @@ controller_server:
       xy_goal_tolerance: 0.1        # [m]。小さすぎると、AMCL が位置を数 cm 直すたびに、ゴールのまわりでうろうろする
       yaw_goal_tolerance: 0.1       # [rad](約 6°)
 
-    # MPPI: 少しずつ違う速さで動いたときの動きを、たくさん(2000 通り)試して、いちばん良いものを選ぶ
+    # MPPI: 少しずつ違う速さで動いたときの動きを、たくさん(1000 通り)試して、いちばん良いものを選ぶ
     # GoalCritic / PathFollowCritic / CostCritic の「ゴールの近く」は、道のりではなく、ゴールまでのまっすぐの
     # 距離で決まる。経由地点を通る道は途中でゴールの近くを通ることがあるので、小さくしておく(大きいと、
     # 経由地点を無視してゴールに直接向かおうとして、障害物の手前で止まる)
@@ -116,7 +116,7 @@ controller_server:
       motion_model: "Omni"          # 横にも動ける
       time_steps: 56
       model_dt: 0.05
-      batch_size: 2000
+      batch_size: 1000              # 試す動きの数(多いほどなめらかだが重い)
       iteration_count: 1
       vx_max: 0.5                   # ★ 前の速さの上限 [m/s]
       vx_min: -0.5                  # 後ろの速さの上限 [m/s](マイナス)
@@ -192,7 +192,7 @@ controller_server:
       motion_model: "Omni"          # 横にも動ける
       time_steps: 56
       model_dt: 0.05
-      batch_size: 2000
+      batch_size: 1000              # 試す動きの数(多いほどなめらかだが重い)
       iteration_count: 1
       vx_max: 0.5                   # ★ 前の速さの上限 [m/s]
       vx_min: -0.5                  # 後ろの速さの上限 [m/s](マイナス)

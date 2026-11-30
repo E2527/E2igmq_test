@@ -27,6 +27,11 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
+# 部品の「生きているよ」の合図(bond)を待つ時間 [s]。Nav2 の標準は 4 秒だが、シミュレーションなどで
+# PC の CPU が忙しいと合図が遅れ、「止まった」とみなして全部を止めて起動し直すのをくり返す
+# (状態に「An error has occurred during a node state transition」が出たり消えたりする)ので、長めにする
+BOND_TIMEOUT_S = 10.0
+
 # 自動操縦の部品(この順番で起動する)
 NAV_NODES = ['controller_server', 'planner_server', 'behavior_server', 'bt_navigator']
 
@@ -65,5 +70,6 @@ def generate_launch_description():
         # 上の部品を順番に起動する(Nav2 の部品は「設定 → 起動」の 2 段階で動き出す)
         Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
              name='lifecycle_manager_navigation', output='screen',
-             parameters=[{'autostart': True, 'node_names': NAV_NODES}]),
+             parameters=[{'autostart': True, 'node_names': NAV_NODES,
+                          'bond_timeout': BOND_TIMEOUT_S}]),
     ])

@@ -251,7 +251,8 @@ class ConsoleNode(Node):
         spread_m = math.sqrt(max(0.0, (cov[0] + cov[7]) / 2.0))
         self.state.on_amcl(spread_m, math.sqrt(max(0.0, cov[35])), time.monotonic())
 
-    NAV_NODES = ('controller_server', 'planner_server', 'bt_navigator', 'behavior_server', 'amcl')
+    NAV_NODES = ('controller_server', 'planner_server', 'bt_navigator', 'behavior_server', 'amcl',
+                 'lifecycle_manager_localization', 'lifecycle_manager_navigation')
 
     def on_rosout(self, msg):
         if msg.level >= Log.WARN and msg.name.split('.')[-1] in self.NAV_NODES:
