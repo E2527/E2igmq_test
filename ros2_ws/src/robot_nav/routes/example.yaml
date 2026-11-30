@@ -1,0 +1,10 @@
+# 自動の手順の例(fields/example.yaml 用)。ロボットコンソールの「自動操縦」タブの「自動の手順」で読み込む。
+# どちらのチームでも走れるように、反転しても障害物にかからない点にしてある。points は [x, y, 向き(度)]。最後の点がゴール。team と違うチームで走るときは、フィールドの match: mirror で反転する
+route: {name: 例, team: red, turn: moving}
+steps:
+- type: go
+  points: [[-2.1, -0.2, 0.0], [0.6, -0.2, 0.0]]
+- {type: wait, seconds: 1.0}
+- {type: signal, text: demo}
+- type: go
+  points: [[2.0, 0.0, 90.0]]

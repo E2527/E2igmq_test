@@ -11,9 +11,13 @@
     /diagnostics  … 地図を作れたか(ロボットコンソールの「状態」に出る)
 
 ファイルを書き換えて保存すると、1 秒以内に地図を作り直して出し直す(起動し直さなくてよい)。
+    /field/info   … (std_msgs/String の JSON)試合の情報: スタート位置、試合の時間、赤・青の対称
+                    (ロボットコンソールのタイマーと赤・青が使う。field.field_info)
+
 書き方をまちがえたときは、前の地図のまま、/diagnostics とログに理由を出す。
 """
 
+import json
 import os
 
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
@@ -22,6 +26,7 @@ import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from std_msgs.msg import String
 
 from . import field as fm
 
@@ -39,6 +44,8 @@ class FieldMapNode(Node):
         self.map_pub = self.create_publisher(OccupancyGrid, 'map', MAP_QOS)
         self.lidar_pub = self.create_publisher(OccupancyGrid, 'lidar_map', MAP_QOS)
         self.diag_pub = self.create_publisher(DiagnosticArray, '/diagnostics', 10)
+        # 試合の情報(スタート位置、試合の時間、赤・青の対称)。ロボットコンソールのタイマーと赤・青が使う
+        self.info_pub = self.create_publisher(String, '/field/info', MAP_QOS)
         self.stamp = None           # 最後に読んだときのファイルの更新時刻
         self.level, self.message, self.summary = DiagnosticStatus.WARN, 'まだ読んでいません', {}
         self.reload()
@@ -63,6 +70,7 @@ class FieldMapNode(Node):
             self.fail(f'書き方がおかしいので、前の地図のままです: {e}')
             return
         self.map_pub.publish(self.to_message(field, cells))
+        self.info_pub.publish(String(data=json.dumps(fm.field_info(field), ensure_ascii=False)))
         self.lidar_pub.publish(self.to_message(field, lidar_cells))
         blocked = sum(1 for v in cells if v == fm.OCCUPIED)
         unseen = [s.name or s.kind for s in field.shapes

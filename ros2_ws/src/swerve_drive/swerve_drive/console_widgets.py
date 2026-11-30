@@ -260,6 +260,7 @@ class TrailView(_View):
         self.click_mode = None      # ボタンを押さなくても、クリックだけで選ぶもの(自動操縦のタブではゴール)
         self.robot_radius = None    # 自動操縦のロボットの半径 [m](ロボットとゴールのまわりに点線の円)
         self.waypoints = []         # 並べたが、まだ送っていない経由地点 [(x, y, 向き)](最後がゴール)
+        self.route_preview = []     # 読み込んだ自動の手順の「走る」の点 [[(x, y, 向き)]]
         self.pick_start = None      # ドラッグを始めた地図の座標
         self.pick_now = None
         self.view = None            # 最後に描いたときの (mid_x, mid_y, scale)。クリックの位置を直すのに使う
@@ -447,6 +448,20 @@ class TrailView(_View):
             for i, (wx, wy, _) in enumerate(snap.route[:-1]):
                 self.draw_point(p, point(wx, wy), i + 1, th.ACCENT_2, alpha=255 if snap.navigating
                                 else 110)
+
+        # 自動の手順の「走る」の点(紫の薄い点線。今のチームで走る点)
+        for leg in self.route_preview:
+            if len(leg) >= 1:
+                line = QPainterPath(point(leg[0][0], leg[0][1]))
+                for wx, wy, _ in leg[1:]:
+                    line.lineTo(point(wx, wy))
+                p.setBrush(Qt.NoBrush)
+                p.setPen(th.pen(th.ACCENT_2, 1.4, 120, dashed=True))
+                p.drawPath(line)
+                for wx, wy, _ in leg:
+                    p.setPen(Qt.NoPen)
+                    p.setBrush(th.color(th.ACCENT_2, 120))
+                    p.drawEllipse(point(wx, wy), 4, 4)
 
         # 並べたが、まだ送っていない経由地点(オレンジの点線。Enter で走る)
         if self.waypoints:

@@ -51,7 +51,8 @@ from nav_msgs.msg import OccupancyGrid, Odometry, Path
 from PyQt5.QtCore import QEvent, Qt, QTimer
 from PyQt5.QtWidgets import (QAction, QApplication, QButtonGroup, QComboBox, QGroupBox,
                              QHBoxLayout, QLabel, QMainWindow, QPushButton, QRadioButton,
-                             QTabWidget, QToolBar, QToolButton, QVBoxLayout, QWidget)
+                             QScrollArea, QTabWidget, QToolBar, QToolButton, QVBoxLayout,
+                             QWidget)
 from rcl_interfaces.msg import Log
 import rclpy
 from rclpy.action import ActionClient
@@ -67,6 +68,7 @@ from std_msgs.msg import Bool, Float32MultiArray, String
 from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import MarkerArray
 
+from . import console_match
 from . import console_settings
 from . import console_state as cs
 from . import console_theme as th
@@ -74,6 +76,7 @@ from . import console_tuning
 from . import console_widgets as widgets
 from . import robot_config
 from . import robot_status
+from . import routes
 from .teleop_keys import KEY_DIRECTIONS, twist_from_keys
 
 QT_KEYS = {Qt.Key_W: 'w', Qt.Key_A: 'a', Qt.Key_S: 's', Qt.Key_D: 'd', Qt.Key_Q: 'q',
@@ -174,6 +177,9 @@ class ConsoleNode(Node):
         self.store_pub = self.create_publisher(String, robot_config.SAVE_TOPIC, 10)
         self.create_subscription(String, robot_config.RESULT_TOPIC, self.on_store_result, 10)
         self.create_subscription(Joy, 'joy', self.on_joy, 10)
+        # 試合の情報(field_map の /field/info)と、自動の手順の合図
+        self.create_subscription(String, '/field/info', self.on_field_info, MAP_QOS)
+        self.signal_pub = self.create_publisher(String, routes.SIGNAL_TOPIC, 10)
         self.create_timer(1.0, lambda: self.state.set_nav_ready(self.nav_client.server_is_ready()))
 
     # ---- 受け取る(ROS のスレッド) ----
@@ -336,6 +342,16 @@ class ConsoleNode(Node):
                                            + data['message'])
         except (ValueError, KeyError, TypeError):
             pass
+
+    def on_field_info(self, msg):
+        try:
+            self.state.on_field_info(json.loads(msg.data))
+        except (ValueError, TypeError):
+            pass
+
+    def publish_signal(self, text):
+        """自動の手順の合図を出す(/route/signal。機構のノードが受け取る)."""
+        self.signal_pub.publish(String(data=str(text)))
 
     def on_joy(self, msg):
         self.state.on_joy(msg.axes, msg.buttons, time.monotonic())
@@ -585,6 +601,11 @@ class ConsoleWindow(QMainWindow):
         bar.addWidget(QLabel(' 足回り '))
         bar.addWidget(self.drive_label)
         bar.addSeparator()
+        # 試合: 赤 / 青、スタート位置に合わせる、残り時間、開始 / 止める、リセット(console_match.py)
+        self.match_bar = console_match.MatchBar()
+        self.match_bar.startPoseRequested.connect(self.go_to_start)
+        bar.addWidget(self.match_bar)
+        bar.addSeparator()
         clear = QAction('軌跡を消す', self)
         clear.triggered.connect(self.node.state.clear_trail)
         bar.addAction(clear)
@@ -656,6 +677,13 @@ class ConsoleWindow(QMainWindow):
         goal_layout.addWidget(cancel)
         column.addWidget(goal)
 
+        # 自動の手順(console_match.py)
+        self.route_group = console_match.RouteGroup(self)
+        self.match_bar.teamChanged.connect(lambda _team: self.route_group.preview())
+        self.match_bar.started.connect(
+            lambda: self.route_group.with_match.isChecked() and self.route_group.run())
+        column.addWidget(self.route_group)
+
         place = QGroupBox('位置を合わせる(AMCL)')
         place_layout = QVBoxLayout(place)
         self.amcl_label = QLabel('')
@@ -681,7 +709,35 @@ class ConsoleWindow(QMainWindow):
         note.setWordWrap(True)
         column.addWidget(note)
         column.addStretch(1)
-        return tab
+        scroll = QScrollArea()          # 縦に長いので、はみ出したら巻き取る
+        scroll.setWidgetResizable(True)
+        scroll.setFocusPolicy(Qt.NoFocus)
+        scroll.setWidget(tab)
+        return scroll
+
+    def current_turn(self):
+        return next(m for m, b in self.turn_buttons.items() if b.isChecked())
+
+    def set_turn(self, mode):
+        if mode in self.turn_buttons:
+            self.turn_buttons[mode].setChecked(True)
+
+    def go_to_start(self):
+        """選んでいるチームのスタート位置に合わせる(実機: AMCL に教える。シミュレーターは置き直す)."""
+        pose = self.team_start_pose()
+        if pose is not None:
+            self.node.publish_initial_pose(*pose)
+
+    def team_start_pose(self):
+        """フィールドのファイルの、選んでいるチームのスタート位置 (x, y, 向き rad)。なければ None."""
+        info = self.node.state.snapshot(time.monotonic(), with_history=False).field_info or {}
+        pose = (info.get('start_poses') or {}).get(self.match_bar.team)
+        if pose is None:
+            self.statusBar().showMessage(
+                f'フィールドのファイルに {self.match_bar.team} のスタート位置がありません'
+                '(field: start_poses)', 5000)
+            return None
+        return float(pose[0]), float(pose[1]), math.radians(float(pose[2]))
 
     def start_pick(self, mode, hint):
         self.trail.set_pick_mode(mode)
@@ -714,7 +770,7 @@ class ConsoleWindow(QMainWindow):
         """並べた経由地点を順番に通って、最後の点(ゴール)まで走る."""
         if not self.waypoints:
             return
-        turn = next(m for m, b in self.turn_buttons.items() if b.isChecked())
+        turn = self.current_turn()
         if self.node.send_route(list(self.waypoints), turn):
             self.waypoints = []         # 送ったら、次の道を並べられるように空にする
             self.update_points()
@@ -895,6 +951,10 @@ class ConsoleWindow(QMainWindow):
         if self.tabs.currentWidget() is self.settings_tab:
             self.settings_tab.refresh(snap)
         self.update_nav(snap)
+        self.match_bar.refresh()
+        if snap.field_info:
+            self.match_bar.set_duration(float(snap.field_info.get('match_duration_s', 180.0)))
+        self.route_group.tick(now, snap)
         self.on_refresh(snap)
         self.keypad.set_keys(self.keys, self.isActiveWindow(), snap.stopped)
         self.update_header(snap)

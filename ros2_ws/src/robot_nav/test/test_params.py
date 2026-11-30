@@ -90,3 +90,18 @@ def test_near_goal_thresholds_are_small_for_waypoints():
         assert c['PathFollowCritic']['threshold_to_consider'] == \
             c['GoalCritic']['threshold_to_consider'], name
         assert c['CostCritic']['near_goal_distance'] <= c['GoalCritic']['threshold_to_consider']
+
+
+def test_example_route_is_readable():
+    """routes/ の手順のファイルが、書き方どおりか(読み込みは swerve_drive の routes.py)."""
+    folder = os.path.join(os.path.dirname(__file__), '..', 'routes')
+    for name in os.listdir(folder):
+        if not name.endswith('.yaml'):
+            continue
+        with open(os.path.join(folder, name), encoding='utf-8') as f:
+            data = yaml.safe_load(f)
+        assert data['route']['team'] in ('red', 'blue'), name
+        for step in data['steps']:
+            assert step['type'] in ('go', 'wait', 'signal'), name
+            if step['type'] == 'go':
+                assert step['points'] and all(len(p) == 3 for p in step['points']), name

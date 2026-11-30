@@ -212,6 +212,7 @@ class Snapshot:
     settings: dict = field(default_factory=dict)    # ノードの設定 {ノード: {名前: 値}}(「設定」タブ)
     setting_messages: dict = field(default_factory=dict)    # {ノード: 最後の知らせの文}
     joy: tuple = None                   # ゲームパッドの入力 (軸の並び, ボタンの並び)(届いていなければ None)
+    field_info: dict = None             # 試合の情報(/field/info。スタート位置、試合の時間、赤・青の対称)
     mux_source: str = None              # 今 /cmd_vel に通している指令('teleop' / 'nav' / ''。分からなければ None)
 
     @property
@@ -276,6 +277,7 @@ class ConsoleState:
         self._settings = {}             # ノード → {名前: 値}
         self._setting_messages = {}
         self._joy = None                # (時刻, 軸, ボタン)
+        self._field_info = None
 
     # ---- 書き込む(ROS のコールバックから) ----
 
@@ -362,6 +364,11 @@ class ConsoleState:
     def set_setting_message(self, node, text):
         with self._lock:
             self._setting_messages[node] = text
+
+    def on_field_info(self, info):
+        """試合の情報(/field/info の JSON を読んだ辞書)."""
+        with self._lock:
+            self._field_info = dict(info)
 
     def on_joy(self, axes, buttons, now):
         with self._lock:
@@ -485,6 +492,7 @@ class ConsoleState:
             snap.plan = list(self._plan)
             snap.settings = {node: dict(values) for node, values in self._settings.items()}
             snap.setting_messages = dict(self._setting_messages)
+            snap.field_info = dict(self._field_info) if self._field_info else None
             if self._joy is not None and now - self._joy[0] < SCAN_TIMEOUT_S:
                 snap.joy = self._joy[1:]
             for (dev_id, param_id), (value, status, t) in self._params.items():
