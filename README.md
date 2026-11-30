@@ -143,14 +143,17 @@ e2igmq_test/
 
 ### これからやること(候補)
 
-やると決めたものから順に進めます。終わったら上の表に移します。
+GitHub の **Issue** にしてあります。やると決めたものから順に進め、終わったら上の表に移します。担当を決めるときは、Issue の Assignees に自分を入れます。
 
-- [ ] **スマホで状態を見る**:Pi で rosbridge を動かし、状態の一覧と停止ボタンだけの Web ページを作る(スマホのブラウザで `http://<PiのIP>:8080`)。停止ボタンは Wi-Fi が切れると届かないので、本物の非常停止スイッチの代わりにはしない。rosbridge は開発用のイメージに追加が必要
-- [ ] 自動の動きを手順にして保存する(地図でクリックして作る。Nav2 の `navigate_through_poses`)
-- [ ] 試合タイマーと、赤・青のスタート位置の切り替え(手順も左右反転)
-- [ ] 走りの記録と再生(rosbag)
-- [ ] 調整したゲインを STM32 のフラッシュに保存する
-- [ ] バッテリーの電圧をコンソールに出す
-- [ ] USB シリアルで STM32 を何枚もつなぐ(`stm_bridge`)
-- [ ] IMU を足す(robot_localization)
-- [ ] Nav2 を Pi で動かす
+| Issue | 中身 |
+|---|---|
+| [#19](https://github.com/E2527/E2igmq_test/issues/19) | 自動の動きを手順にして保存する(ルート / シーケンス) |
+| [#20](https://github.com/E2527/E2igmq_test/issues/20) | 試合タイマーと、赤・青のスタート位置の切り替え |
+| [#21](https://github.com/E2527/E2igmq_test/issues/21) | 走りの記録と再生(rosbag) |
+| [#22](https://github.com/E2527/E2igmq_test/issues/22) | 調整したゲインを STM32 のフラッシュに保存する |
+| [#23](https://github.com/E2527/E2igmq_test/issues/23) | バッテリーの電圧をロボットコンソールに出す |
+| [#24](https://github.com/E2527/E2igmq_test/issues/24) | USB シリアルで STM32 を何枚もつなぐ(stm_bridge) |
+| [#25](https://github.com/E2527/E2igmq_test/issues/25) | IMU を足す(robot_localization) |
+| [#26](https://github.com/E2527/E2igmq_test/issues/26) | Nav2(自動操縦)を Pi で動かす |
+| [#27](https://github.com/E2527/E2igmq_test/issues/27) | スマホでロボットの状態を見る(rosbridge + Web ページ) |
+| [#28](https://github.com/E2527/E2igmq_test/issues/28) | Raspberry Pi で開発する用のイメージを作る |
