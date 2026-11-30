@@ -105,3 +105,15 @@ def test_example_route_is_readable():
             assert step['type'] in ('go', 'wait', 'signal'), name
             if step['type'] == 'go':
                 assert step['points'] and all(len(p) == 3 for p in step['points']), name
+
+
+def test_paths_that_pass_twice_are_split_at_turnarounds():
+    """行って戻る道で行ったり来たりしないように、折り返す点で道を区切る(向きは気にしない)."""
+    import math
+    controller = params(load(), 'controller_server')
+    for name in controller['controller_plugins']:
+        c = controller[name]
+        assert c['enforce_path_inversion'] is True, name
+        # 道の途中の点の向きは 0° なので、向きで待たない(待つと、折り返す点で止まってしまう)
+        assert c['inversion_yaw_tolerance'] > math.pi, name
+        assert 0.05 <= c['inversion_xy_tolerance'] <= 0.5, name
