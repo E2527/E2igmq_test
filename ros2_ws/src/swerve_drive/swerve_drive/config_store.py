@@ -30,7 +30,7 @@ class ConfigStore(Node):
         super().__init__('config_store')
         self.nodes = list(self.declare_parameter('nodes', rcfg.ROBOT_NODES).value)
         self.directory = self.declare_parameter('config_dir', rcfg.config_dir()).value
-        self.clients = {}
+        self.param_clients = {}     # clients は rclpy の Node がもともと使っている名前なので使わない
         self.result_pub = self.create_publisher(String, rcfg.RESULT_TOPIC, 10)
         self.create_subscription(String, rcfg.SAVE_TOPIC, self.on_request, 10)
         self.get_logger().info(f'{self.nodes} の設定を {self.directory} に保存します')
@@ -56,9 +56,9 @@ class ConfigStore(Node):
             self.save(node, path)
 
     def save(self, node, path):
-        client = self.clients.get(node)
+        client = self.param_clients.get(node)
         if client is None:
-            client = self.clients[node] = AsyncParameterClient(self, node)
+            client = self.param_clients[node] = AsyncParameterClient(self, node)
         if not client.services_are_ready():
             self.reply(node, False, f'{node} が動いていないので、保存できません')
             return

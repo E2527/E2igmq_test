@@ -66,8 +66,11 @@ def generate_launch_description():
         _include('robot_nav', 'nav.launch.py',
                  {'field': field, 'map': 'false', 'amcl': 'false'}, IfCondition(nav)),
 
-        # 操縦と表示(PC で)。PC から Wi-Fi で操縦するときは、PC で teleop.launch.py を起動する
+        # 操縦と表示(PC で)。PC から Wi-Fi で操縦するときは、PC で teleop.launch.py を起動する。
+        # nav / amcl は、上で起動するので false を渡す(渡さないと、この起動ファイルの nav / amcl が
+        # teleop.launch.py にもそのまま見えて、AMCL や Nav2 が 2 つ起動してしまう)
         _include('swerve_drive', 'teleop.launch.py',
                  {'console': LaunchConfiguration('console'), 'simulator': sim,
-                  'joy': LaunchConfiguration('joy'), 'rviz': 'false'}),
+                  'joy': LaunchConfiguration('joy'), 'rviz': 'false',
+                  'nav': 'false', 'amcl': 'false'}),
     ])
