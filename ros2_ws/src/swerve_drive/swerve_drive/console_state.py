@@ -209,6 +209,9 @@ class Snapshot:
     amcl_spread: tuple = None           # そのときの位置のばらつき (m, rad)(標準偏差)
     last_fix: tuple = None              # 最後に直した量 (距離 m, 向き rad, 何秒前)。なければ None
     params: dict = field(default_factory=dict)      # STM32 のゲイン {ID: {番号: (値, 結果, 何秒前)}}
+    settings: dict = field(default_factory=dict)    # ノードの設定 {ノード: {名前: 値}}(「設定」タブ)
+    setting_messages: dict = field(default_factory=dict)    # {ノード: 最後の知らせの文}
+    joy: tuple = None                   # ゲームパッドの入力 (軸の並び, ボタンの並び)(届いていなければ None)
     mux_source: str = None              # 今 /cmd_vel に通している指令('teleop' / 'nav' / ''。分からなければ None)
 
     @property
@@ -270,6 +273,9 @@ class ConsoleState:
         self._fix = None                # (時刻, 距離, 向き)
         self._odom_in_map_known = False     # TF の map → odom が 1 回でも届いた
         self._params = {}               # (ID, 番号) → (値, 結果, 時刻)
+        self._settings = {}             # ノード → {名前: 値}
+        self._setting_messages = {}
+        self._joy = None                # (時刻, 軸, ボタン)
 
     # ---- 書き込む(ROS のコールバックから) ----
 
@@ -347,6 +353,19 @@ class ConsoleState:
         """STM32 からゲインの読み書きの返事が届いた(stm<ID>/param_reply)."""
         with self._lock:
             self._params[(int(dev_id), int(param_id))] = (float(value), int(status), now)
+
+    def on_settings(self, node, values):
+        """ノードの設定を読んだ({名前: 値}。前に読んだ値に足す)."""
+        with self._lock:
+            self._settings.setdefault(node, {}).update(values)
+
+    def set_setting_message(self, node, text):
+        with self._lock:
+            self._setting_messages[node] = text
+
+    def on_joy(self, axes, buttons, now):
+        with self._lock:
+            self._joy = (now, tuple(float(a) for a in axes), tuple(int(b) for b in buttons))
 
     def on_amcl(self, spread_m, spread_rad, now):
         """AMCL が位置を合わせた(/amcl_pose)。spread は位置と向きのばらつき(標準偏差)."""
@@ -464,6 +483,10 @@ class ConsoleState:
             snap.nav_logs = [(now - t, name, text) for t, name, text in reversed(self._nav_logs)
                              if now - t < NAV_LOG_S]
             snap.plan = list(self._plan)
+            snap.settings = {node: dict(values) for node, values in self._settings.items()}
+            snap.setting_messages = dict(self._setting_messages)
+            if self._joy is not None and now - self._joy[0] < SCAN_TIMEOUT_S:
+                snap.joy = self._joy[1:]
             for (dev_id, param_id), (value, status, t) in self._params.items():
                 snap.params.setdefault(dev_id, {})[param_id] = (value, status, now - t)
             if self._amcl is not None:

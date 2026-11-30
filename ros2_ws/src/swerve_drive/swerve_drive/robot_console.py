@@ -34,6 +34,7 @@
     robot_console.py   … ROS とのやり取りと、ウィンドウ(このファイル)
 """
 
+import json
 import math
 import re
 import signal
@@ -57,17 +58,21 @@ from rclpy.action import ActionClient
 from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from rclpy.parameter import Parameter, parameter_value_to_python
+from rclpy.parameter_client import AsyncParameterClient
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
-from sensor_msgs.msg import LaserScan
+from sensor_msgs.msg import Joy, LaserScan
 from std_msgs.msg import Bool, Float32MultiArray, String
 from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import MarkerArray
 
+from . import console_settings
 from . import console_state as cs
 from . import console_theme as th
 from . import console_tuning
 from . import console_widgets as widgets
+from . import robot_config
 from . import robot_status
 from .teleop_keys import KEY_DIRECTIONS, twist_from_keys
 
@@ -164,6 +169,11 @@ class ConsoleNode(Node):
                                  lambda msg: self.state.on_mux(msg.data, time.monotonic()), 10)
         self.initial_pub = self.create_publisher(PoseWithCovarianceStamped, 'initialpose', 10)
         self.create_subscription(PoseWithCovarianceStamped, 'amcl_pose', self.on_amcl, MAP_QOS)
+        # ノードの設定(「設定」タブ): ROS のパラメーターを読み書きし、config_store に保存を頼む
+        self.setting_clients = {}
+        self.store_pub = self.create_publisher(String, robot_config.SAVE_TOPIC, 10)
+        self.create_subscription(String, robot_config.RESULT_TOPIC, self.on_store_result, 10)
+        self.create_subscription(Joy, 'joy', self.on_joy, 10)
         self.create_timer(1.0, lambda: self.state.set_nav_ready(self.nav_client.server_is_ready()))
 
     # ---- 受け取る(ROS のスレッド) ----
@@ -241,7 +251,8 @@ class ConsoleNode(Node):
         spread_m = math.sqrt(max(0.0, (cov[0] + cov[7]) / 2.0))
         self.state.on_amcl(spread_m, math.sqrt(max(0.0, cov[35])), time.monotonic())
 
-    NAV_NODES = ('controller_server', 'planner_server', 'bt_navigator', 'behavior_server', 'amcl')
+    NAV_NODES = ('controller_server', 'planner_server', 'bt_navigator', 'behavior_server', 'amcl',
+                 'lifecycle_manager_localization', 'lifecycle_manager_navigation')
 
     def on_rosout(self, msg):
         if msg.level >= Log.WARN and msg.name.split('.')[-1] in self.NAV_NODES:
@@ -262,6 +273,72 @@ class ConsoleNode(Node):
         if pub is not None:
             data = [float(param_id)] if value is None else [float(param_id), float(value)]
             pub.publish(Float32MultiArray(data=data))
+
+    # ---- ノードの設定(「設定」タブ。頼むのは画面のスレッド、返事は ROS のスレッド) ----
+
+    def running_setting_nodes(self):
+        """「設定」タブに出せるノードのうち、今動いているもの."""
+        names = {name for name, _ns in self.get_node_names_and_namespaces()}
+        return [node for node in robot_config.SETTINGS if node in names]
+
+    def setting_client(self, node):
+        client = self.setting_clients.get(node)
+        if client is None:
+            client = self.setting_clients[node] = AsyncParameterClient(self, node)
+        if not client.services_are_ready():
+            self.state.set_setting_message(node, f'{node} の設定を読めません(動いていない?)')
+            return None
+        return client
+
+    def fetch_settings(self, node):
+        client = self.setting_client(node)
+        if client is None:
+            return
+        names = robot_config.setting_names(node)
+
+        def done(future):
+            response = future.result()
+            if response is None:
+                return
+            values = {name: parameter_value_to_python(v)
+                      for name, v in zip(names, response.values)}
+            self.state.on_settings(node, {k: v for k, v in values.items() if v is not None})
+        client.get_parameters(names).add_done_callback(done)
+
+    def set_setting(self, node, name, value):
+        client = self.setting_client(node)
+        if client is None:
+            return
+
+        def done(future):
+            response = future.result()
+            result = response.results[0] if response is not None and response.results else None
+            if result is None:
+                text = f'{name} を変えられませんでした'
+            elif not result.successful:
+                text = f'{name} を変えられませんでした: {result.reason}'
+            else:
+                text = f'{name} = {robot_config.format_value(value)} にしました' + (
+                    f'({result.reason})' if result.reason else '(その場で反映)')
+            self.state.set_setting_message(node, text)
+            self.fetch_settings(node)
+        client.set_parameters([Parameter(name, value=value)]).add_done_callback(done)
+
+    def request_store(self, action, node):
+        """そのノードが動いている機械の config_store に、保存(save)/ 消す(reset)を頼む."""
+        self.store_pub.publish(String(data=json.dumps({'action': action, 'node': node})))
+        self.state.set_setting_message(node, '保存を頼みました…' if action == 'save' else '消すのを頼みました…')
+
+    def on_store_result(self, msg):
+        try:
+            data = json.loads(msg.data)
+            self.state.set_setting_message(data['node'], ('' if data['ok'] else '失敗: ')
+                                           + data['message'])
+        except (ValueError, KeyError, TypeError):
+            pass
+
+    def on_joy(self, msg):
+        self.state.on_joy(msg.axes, msg.buttons, time.monotonic())
 
     def update_odom_in_map(self):
         # 自分の位置を合わせる部品(AMCL など)がなければ、地図とオドメトリは同じとみなす
@@ -443,7 +520,7 @@ class ConsoleWindow(QMainWindow):
     """
 
     TITLE = 'ロボットコンソール'
-    SIDE_WIDTH = 500            # 右の欄の幅(タブが全部見える幅)
+    SIDE_WIDTH = 550            # 右の欄の幅(タブが全部見える幅)
 
     def __init__(self, node):
         super().__init__()
@@ -771,6 +848,8 @@ class ConsoleWindow(QMainWindow):
         tabs.addTab(self.make_graph_tab(), 'グラフ')
         self.tune_tab = console_tuning.TuneTab(self.node)
         tabs.addTab(self.tune_tab, '調整')
+        self.settings_tab = console_settings.SettingsTab(self.node)
+        tabs.addTab(self.settings_tab, '設定')
         self.extra_tabs(tabs)
         self.tabs = tabs
         # 自動操縦のタブを開いている間は、地図をクリックするだけでゴールを置ける
@@ -813,6 +892,8 @@ class ConsoleWindow(QMainWindow):
             self.update_graph(snap)
         if self.tabs.currentWidget() is self.tune_tab:
             self.tune_tab.refresh(snap)
+        if self.tabs.currentWidget() is self.settings_tab:
+            self.settings_tab.refresh(snap)
         self.update_nav(snap)
         self.on_refresh(snap)
         self.keypad.set_keys(self.keys, self.isActiveWindow(), snap.stopped)

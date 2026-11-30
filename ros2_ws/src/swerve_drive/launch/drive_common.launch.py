@@ -18,6 +18,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
+from swerve_drive.robot_config import override_params, ROBOT_NODES
 
 
 def _not(name):
@@ -53,7 +54,10 @@ def generate_launch_description():
 
         # 手で操縦する指令と、自動操縦の指令をまとめる(手で操縦する方が優先)
         Node(package='swerve_drive', executable='cmd_vel_mux', name='cmd_vel_mux',
-             output='screen'),
+             parameters=override_params('cmd_vel_mux'), output='screen'),
+        # ロボットコンソールの「設定」タブで変えた設定を、この機械に保存する(足回りと同じ機械で)
+        Node(package='swerve_drive', executable='config_store', name='config_store_robot',
+             parameters=[{'nodes': ROBOT_NODES}], output='screen'),
 
         # 自分の位置を合わせる(AMCL)。シミュレーションでは、地図のノードは上の世界が起動している
         _include('robot_nav', 'localization.launch.py',
@@ -62,8 +66,11 @@ def generate_launch_description():
         _include('robot_nav', 'nav.launch.py',
                  {'field': field, 'map': 'false', 'amcl': 'false'}, IfCondition(nav)),
 
-        # 操縦と表示(PC で)。PC から Wi-Fi で操縦するときは、PC で teleop.launch.py を起動する
+        # 操縦と表示(PC で)。PC から Wi-Fi で操縦するときは、PC で teleop.launch.py を起動する。
+        # nav / amcl は、上で起動するので false を渡す(渡さないと、この起動ファイルの nav / amcl が
+        # teleop.launch.py にもそのまま見えて、AMCL や Nav2 が 2 つ起動してしまう)
         _include('swerve_drive', 'teleop.launch.py',
                  {'console': LaunchConfiguration('console'), 'simulator': sim,
-                  'joy': LaunchConfiguration('joy'), 'rviz': 'false'}),
+                  'joy': LaunchConfiguration('joy'), 'rviz': 'false',
+                  'nav': 'false', 'amcl': 'false'}),
     ])

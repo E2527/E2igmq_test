@@ -259,6 +259,19 @@ def test_nav_logs_and_recoveries():
     assert state.snapshot(4.0).nav_recoveries == 0
 
 
+def test_settings_and_joy():
+    state = cs.ConsoleState()
+    state.on_settings('swerve_drive', {'max_wheel_speed': 12.0})
+    state.on_settings('swerve_drive', {'wheel_radius': 0.05})
+    state.set_setting_message('swerve_drive', '保存しました')
+    state.on_joy([0.0, -1.0], [0, 1], 1.0)
+    snap = state.snapshot(1.5)
+    assert snap.settings == {'swerve_drive': {'max_wheel_speed': 12.0, 'wheel_radius': 0.05}}
+    assert snap.setting_messages['swerve_drive'] == '保存しました'
+    assert snap.joy == ((0.0, -1.0), (0, 1))
+    assert state.snapshot(5.0).joy is None          # 止まったら出さない
+
+
 def test_mux_source_times_out():
     state = cs.ConsoleState()
     assert state.snapshot(0.0).mux_source is None

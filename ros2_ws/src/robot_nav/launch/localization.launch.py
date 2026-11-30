@@ -26,6 +26,11 @@ from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
+# 部品の「生きているよ」の合図(bond)を待つ時間 [s]。Nav2 の標準は 4 秒だが、シミュレーションなどで
+# PC の CPU が忙しいと合図が遅れ、「止まった」とみなして全部を止めて起動し直すのをくり返す
+# (状態に「An error has occurred during a node state transition」が出たり消えたりする)ので、長めにする
+BOND_TIMEOUT_S = 10.0
+
 
 def generate_launch_description():
     share = get_package_share_directory('robot_nav')
@@ -48,7 +53,8 @@ def generate_launch_description():
              parameters=[params], condition=amcl),
         Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
              name='lifecycle_manager_localization', output='screen',
-             parameters=[{'autostart': True, 'node_names': ['amcl']}], condition=amcl),
+             parameters=[{'autostart': True, 'node_names': ['amcl'],
+                          'bond_timeout': BOND_TIMEOUT_S}], condition=amcl),
         # 止まっているときも、定期的に直す
         Node(package='robot_nav', executable='relocalize', name='relocalize', output='screen',
              parameters=[params], condition=amcl),

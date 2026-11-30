@@ -83,8 +83,10 @@ services:
     environment:
       <<: *ros-network
       STM_INTERFACE: ${STM_INTERFACE:-}         # 空なら bridge.yaml の can_interface(can0)
+      ROBOT_CONFIG_DIR: /home/ubuntu/robot_config   # ロボットコンソールの「設定」タブで保存した設定
     volumes:
       - /dev:/dev
+      - ./ros2_ws/robot_config:/home/ubuntu/robot_config   # イメージを作り直さずに設定を変える
     device_cgroup_rules:
       - "c 166:* rmw"                           # /dev/ttyACM*
       - "c 188:* rmw"                           # /dev/ttyUSB*

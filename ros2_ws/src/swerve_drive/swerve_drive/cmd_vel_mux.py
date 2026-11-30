@@ -19,6 +19,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from std_msgs.msg import String
 
+from . import live_params
 from .cmd_mux import CmdMux
 
 
@@ -37,6 +38,14 @@ class CmdVelMux(Node):
             self.create_subscription(Twist, f'cmd_vel_{name}',
                                      lambda msg, n=name: self.on_input(n, msg), 10)
         self.create_timer(0.2, self.publish_active)
+        # ロボットコンソールの「設定」タブから、動いている途中で変えられる設定
+        sources = self.mux.sources
+        live_params.attach(self, {
+            'teleop_timeout_s': (live_params.positive,
+                                 lambda v: setattr(sources['teleop'], 'timeout_s', v)),
+            'nav_timeout_s': (live_params.positive,
+                              lambda v: setattr(sources['nav'], 'timeout_s', v)),
+        })
 
     def on_input(self, name, msg):
         if self.mux.on_input(name, time.monotonic()):
