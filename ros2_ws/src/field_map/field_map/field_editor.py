@@ -22,6 +22,7 @@ import json
 import math
 import os
 import sys
+import traceback
 
 from PyQt5.QtCore import QPointF, QRectF, Qt
 from PyQt5.QtGui import (QBrush, QColor, QImage, QKeySequence, QPainter, QPainterPath, QPen,
@@ -90,6 +91,7 @@ class ShapeItem(QGraphicsItem):
     def __init__(self, editor, index):
         super().__init__()
         self.editor, self.index = editor, index
+        self.last_data = editor.shapes[index]     # shape_data が、図形の並びが短くなったあとに使う
         self.drag = None            # 角の点をつかんでいるとき: ('corner' | 'rotate' | 'point', 番号)
         self.setFlags(QGraphicsItem.ItemIsSelectable | QGraphicsItem.ItemIsMovable)
         self.setAcceptHoverEvents(True)
@@ -105,7 +107,12 @@ class ShapeItem(QGraphicsItem):
 
     @property
     def shape_data(self):
-        return self.editor.shapes[self.index]
+        # 図形の並びが先に短くなっていても(消したあと、画面から外す途中など)落ちないように、
+        # 最後に見た中身を使う
+        shapes = self.editor.shapes
+        if self.index < len(shapes):
+            self.last_data = shapes[self.index]
+        return self.last_data
 
     def update_label(self):
         data = self.shape_data
@@ -634,6 +641,7 @@ class FieldEditor(QMainWindow):
 
     def restore(self, state):
         selected = self.selected_indexes()
+        self.clear_items()
         self.info, self.shapes = json.loads(state)
         self.rebuild([i for i in selected if i < len(self.shapes)])
         self.update_title()
@@ -657,10 +665,20 @@ class FieldEditor(QMainWindow):
 
     # ---- 図形の絵 ----
 
-    def rebuild(self, select=()):
-        """図形の絵を全部作り直す."""
+    def clear_items(self):
+        """
+        図形の絵を全部、画面から外す.
+
+        self.shapes を入れ替える前に呼ぶ(絵は図形の番号で中身を見るので、図形の並びが先に短くなると、
+        外す途中で Qt が大きさを聞いたときに、ない番号を見て落ちていた)。
+        """
         for item in self.items:
             self.scene.removeItem(item)
+        self.items = []
+
+    def rebuild(self, select=()):
+        """図形の絵を全部作り直す."""
+        self.clear_items()
         self.items = [ShapeItem(self, i) for i in range(len(self.shapes))]
         for item in self.items:
             self.scene.addItem(item)
@@ -838,6 +856,7 @@ class FieldEditor(QMainWindow):
         selected = set(self.selected_indexes())
         if not selected:
             return
+        self.clear_items()
         self.shapes = [s for i, s in enumerate(self.shapes) if i not in selected]
         self.rebuild()
         self.commit()
@@ -1179,6 +1198,7 @@ class FieldEditor(QMainWindow):
         if not self.ask_save():
             return
         self.path = None
+        self.clear_items()
         self.info, self.shapes = fio.new_document()
         self.clear_image()
         self.rebuild()
@@ -1206,6 +1226,7 @@ class FieldEditor(QMainWindow):
             QMessageBox.warning(self, '開けません', str(e))
             return False
         self.path = path if not path.endswith('.json') else None    # JSON は YAML で保存し直す
+        self.clear_items()
         self.info, self.shapes = info, shapes
         self.clear_image()
         background = info.get('background')
@@ -1267,6 +1288,8 @@ def main(argv=None):
         path = os.path.join(fm.SOURCE_FIELDS if os.path.isdir(fm.SOURCE_FIELDS)
                             else os.getcwd(), args.field + '.yaml')
     app = QApplication(sys.argv[:1])
+    # ボタンの処理の中でエラーが起きても、ウィンドウごと閉じないようにする(内容はターミナルに出す)
+    sys.excepthook = lambda *error: traceback.print_exception(*error)
     editor = FieldEditor(path)
     editor.show()
     app.exec_()
