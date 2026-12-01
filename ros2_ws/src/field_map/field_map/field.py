@@ -72,6 +72,10 @@ class Field:
     lidar_heights: tuple = ()   # 2D LiDAR の高さ [m](なければ、全部の図形が映るとみなす)
     robot_height: float = math.inf  # ロボットの高さ [m]。これより上の物は下をくぐれる
     step_height: float = 0.0    # 乗り越えられる高さ [m]。これ以下の物は通れる
+    # 試合(ロボットコンソールのタイマーと赤・青。地図には使わない)
+    start_poses: dict = dataclass_field(default_factory=dict)   # {名前: (x, y, 向き [度])}
+    match_duration_s: float = 180.0     # 試合の時間 [s]
+    mirror: str = ''                    # 赤と青の対称: 'y'(y を反転)/ 'x'(x を反転)/ ''(しない)
 
     def blocks(self, shape, layer):
         """図形が、その地図(NAV か LIDAR)でふさがっている場所になるか."""
@@ -104,6 +108,33 @@ def load_field(path):
         raise FieldError(f'{path} を読めません: {e}')
     name = os.path.splitext(os.path.basename(path))[0]
     return parse_field(data, name)
+
+
+def _parse_match(info):
+    """スタート位置と、試合の設定(match: duration_s / mirror)を読む."""
+    poses = {}
+    for pose_name, value in (info.get('start_poses') or {}).items():
+        try:
+            poses[str(pose_name)] = (float(value.get('x', 0.0)), float(value.get('y', 0.0)),
+                                     float(value.get('yaw_deg', 0.0)))
+        except (AttributeError, TypeError, ValueError):
+            raise FieldError(f'start_poses の {pose_name} は {{x: , y: , yaw_deg: }} で書いてください')
+    match = info.get('match') or {}
+    try:
+        duration = float(match.get('duration_s', 180.0))
+    except (AttributeError, TypeError, ValueError):
+        raise FieldError('match の duration_s は秒の数で書いてください')
+    mirror = str(match.get('mirror', '') or '')
+    if duration <= 0 or mirror not in ('', 'x', 'y'):
+        raise FieldError('match の duration_s は正の数、mirror は x / y / 空 にしてください')
+    return poses, duration, mirror
+
+
+def field_info(field):
+    """ロボットコンソールに送る、試合の情報(/field/info の JSON にする辞書)."""
+    return {'name': field.name,
+            'start_poses': {k: list(v) for k, v in field.start_poses.items()},
+            'match_duration_s': field.match_duration_s, 'mirror': field.mirror}
 
 
 def parse_field(data, name='field'):
@@ -156,8 +187,10 @@ def parse_field(data, name='field'):
         raise FieldError('robot_height は正、step_height と lidar_height は 0 以上にしてください')
     if step_height >= robot_height:
         raise FieldError('step_height は robot_height より小さくしてください')
+    start_poses, duration, mirror = _parse_match(info)
     result = Field(str(info.get('name', name)), resolution, x_min, x_max, y_min, y_max,
-                   border, shapes, lidar_heights, robot_height, step_height)
+                   border, shapes, lidar_heights, robot_height, step_height,
+                   start_poses, duration, mirror)
     if result.width * result.height > 4000 * 4000:
         raise FieldError('地図が大きすぎます(resolution を大きくしてください)')
     return result

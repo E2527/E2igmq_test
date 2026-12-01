@@ -144,6 +144,10 @@ field:
     blue: {x: -2.5, y: 1.5, yaw_deg: 0}
 ```
 
+## 試合の情報(スタート位置・試合の時間・赤青の対称)
+
+`field: start_poses` と `field: match`(`duration_s`、`mirror`)を書くと、地図のノードが `/field/info`(`std_msgs/String` の JSON)に出し、ロボットコンソールの「赤 / 青」「スタートへ」「残り時間」と、自動の手順の反転に使われます(書き方は [robot_nav の README](../robot_nav/README.md#試合のタイマーと赤青20))。地図そのものには使いません。
+
 ## Nav2 の map_server で使うとき
 
 `field_map_node` の代わりに Nav2 の `map_server` を使うときは、画像と設定のファイルを書き出します。

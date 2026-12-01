@@ -46,12 +46,13 @@ import traceback
 from action_msgs.msg import GoalStatus
 from diagnostic_msgs.msg import DiagnosticArray
 from geometry_msgs.msg import PoseWithCovarianceStamped, Twist
-from nav2_msgs.action import NavigateThroughPoses, NavigateToPose
+from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import OccupancyGrid, Odometry, Path
 from PyQt5.QtCore import QEvent, Qt, QTimer
 from PyQt5.QtWidgets import (QAction, QApplication, QButtonGroup, QComboBox, QGroupBox,
                              QHBoxLayout, QLabel, QMainWindow, QPushButton, QRadioButton,
-                             QTabWidget, QToolBar, QToolButton, QVBoxLayout, QWidget)
+                             QScrollArea, QTabWidget, QToolBar, QToolButton, QVBoxLayout,
+                             QWidget)
 from rcl_interfaces.msg import Log
 import rclpy
 from rclpy.action import ActionClient
@@ -67,6 +68,7 @@ from std_msgs.msg import Bool, Float32MultiArray, String
 from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import MarkerArray
 
+from . import console_match
 from . import console_settings
 from . import console_state as cs
 from . import console_theme as th
@@ -74,6 +76,8 @@ from . import console_tuning
 from . import console_widgets as widgets
 from . import robot_config
 from . import robot_status
+from . import routes
+from .reach import CUT, ReachMap
 from .teleop_keys import KEY_DIRECTIONS, twist_from_keys
 
 QT_KEYS = {Qt.Key_W: 'w', Qt.Key_A: 'a', Qt.Key_S: 's', Qt.Key_D: 'd', Qt.Key_Q: 'q',
@@ -154,12 +158,16 @@ class ConsoleNode(Node):
         self.create_timer(1.0, self.discover_stm)
         # 自動操縦(Nav2)。起動していなければ、ゴールを送れないだけ
         self.nav_client = ActionClient(self, NavigateToPose, 'navigate_to_pose')
-        self.through_client = ActionClient(self, NavigateThroughPoses, 'navigate_through_poses')
         self.robot_radius = nav_robot_radius()  # ゴールが障害物に近すぎないかを見るのに使う
+        self.reach_cache = (None, None)         # (地図の版, ReachMap): ロボットの大きさで行ける場所
         self.goal_handle = None
         self.goal_serial = 0            # 送ったゴールの番号(古いゴールの知らせを見分ける)
         self.dropped_serial = None      # 受け付けの返事を待っている間にやめたゴールの番号
-        self.next_stages = []           # 今のゴールに着いたあとに送るゴール(着いてから回るとき)
+        self.next_stages = []           # 今のゴールのあとに送るゴール(経由地点の続き、着いてから回る)
+        self.current_stage = None       # 今送っているゴール (部品, (x, y, 向き), 通り方)
+        self.points_left = None         # まだ通っていない点の数
+        self.nav_lock = threading.RLock()   # ゴールの切り替え(画面と ROS の両方のスレッドから)
+        self.create_timer(0.1, self.check_pass)     # 経由地点を通ったか(10 回/秒)
         # Nav2 の、道に沿って走る部品を選ぶ(標準のビヘイビアツリーの ControllerSelector が読む)
         self.controller_pub = self.create_publisher(String, 'controller_selector', MAP_QOS)
         self.create_subscription(Path, 'plan', self.on_plan, 10)
@@ -174,6 +182,9 @@ class ConsoleNode(Node):
         self.store_pub = self.create_publisher(String, robot_config.SAVE_TOPIC, 10)
         self.create_subscription(String, robot_config.RESULT_TOPIC, self.on_store_result, 10)
         self.create_subscription(Joy, 'joy', self.on_joy, 10)
+        # 試合の情報(field_map の /field/info)と、自動の手順の合図
+        self.create_subscription(String, '/field/info', self.on_field_info, MAP_QOS)
+        self.signal_pub = self.create_publisher(String, routes.SIGNAL_TOPIC, 10)
         self.create_timer(1.0, lambda: self.state.set_nav_ready(self.nav_client.server_is_ready()))
 
     # ---- 受け取る(ROS のスレッド) ----
@@ -337,6 +348,16 @@ class ConsoleNode(Node):
         except (ValueError, KeyError, TypeError):
             pass
 
+    def on_field_info(self, msg):
+        try:
+            self.state.on_field_info(json.loads(msg.data))
+        except (ValueError, TypeError):
+            pass
+
+    def publish_signal(self, text):
+        """自動の手順の合図を出す(/route/signal。機構のノードが受け取る)."""
+        self.signal_pub.publish(String(data=str(text)))
+
     def on_joy(self, msg):
         self.state.on_joy(msg.axes, msg.buttons, time.monotonic())
 
@@ -394,27 +415,53 @@ class ConsoleNode(Node):
         """Nav2 にゴールを 1 つ送る(send_route の、点が 1 つのとき)."""
         return self.send_route([(x, y, yaw)], turn)
 
+    @staticmethod
+    def point_name(index, count):
+        return 'ゴール' if index == count - 1 else f'{index + 1} 番目の経由地点'
+
+    def route_problems(self, points, snap):
+        """
+        ロボットの大きさで行けない点の [(番号, 理由の文)].
+
+        壁や障害物に近すぎる点と、今の場所から、ロボットが通れるすき間がつながっていない点(reach.py)。
+        """
+        if snap.grid is None or not points:
+            return []
+        version, reach = self.reach_cache
+        if version != (snap.grid.version, self.robot_radius):
+            reach = ReachMap(snap.grid, self.robot_radius)
+            self.reach_cache = ((snap.grid.version, self.robot_radius), reach)
+        out = []
+        size = f'ロボットの半径 {self.robot_radius * 100:.0f} cm'
+        for index, kind in reach.problems(snap.map_pose[:2], points):
+            name = self.point_name(index, len(points))
+            if kind == CUT:
+                out.append((index, f'{name}には、ロボットの大きさ({size})で通れるすき間がなく、'
+                                   '行けません'))
+            else:
+                x, y = points[index][:2]
+                gap = snap.grid.clearance(x, y, self.robot_radius)
+                out.append((index, f'{name}が壁や障害物に近すぎて、ロボットが入れません'
+                                   f'({gap * 100:.0f} cm。{size} より離して置いてください)'))
+        return out
+
     def check_route(self, points, snap):
         """経由地点の並びを送れるか。送れなければ理由を返す."""
-        client = self.nav_client if len(points) == 1 else self.through_client
-        if not client.server_is_ready():
+        if not self.nav_client.server_is_ready():
             return '自動操縦(Nav2)が起動していません'
         if snap.stopped:
             return '停止中です。「再開」を押してから送ってください'
-        # ロボットの半径より障害物に近い点には、ぶつからずに行けない(着く前にうろうろする)
-        for i, (x, y, _yaw) in enumerate(points):
-            gap = snap.grid.clearance(x, y, self.robot_radius) if snap.grid is not None else 1e9
-            if gap < self.robot_radius:
-                name = 'ゴール' if i == len(points) - 1 else f'{i + 1} 番目の点'
-                return (f'{name}が壁や障害物に近すぎます({gap * 100:.0f} cm)。ロボットの半径 '
-                        f'{self.robot_radius * 100:.0f} cm より離して置いてください(地図の点線の円)')
+        problems = self.route_problems(points, snap)
+        if problems:
+            return '\n'.join(text for _index, text in problems)
         return None
 
-    def send_route(self, points, turn=cs.TURN_WHILE_MOVING):
+    def send_route(self, points, turn=cs.TURN_WHILE_MOVING, stop_each=False):
         """
         経由地点の並び [(x, y, 向き)](最後がゴール)を Nav2 に送る。走っている途中なら、新しい道に変わる.
 
-        turn … 向きをいつ変えるか(cs.TURN_WHILE_MOVING / cs.TURN_ON_ARRIVAL)。送れたら True
+        turn … 向きをいつ変えるか(cs.TURN_WHILE_MOVING / cs.TURN_ON_ARRIVAL)。
+        stop_each … True なら経由地点ごとに止まる(False なら、近くを通ったら止まらずに次へ)。送れたら True
         """
         if not points:
             return False
@@ -427,30 +474,57 @@ class ConsoleNode(Node):
                 self.state.set_nav(cs.NAV_FAILED, problem)
             return False
         self.state.set_nav(cs.NAV_SENDING, cs.TURN_TEXT.get(turn, ''), goal=list(points))
-        stages = cs.goal_stages(turn, points, snap.map_pose[2])
-        self.send_stage(stages[0], stages[1:])
+        stages = cs.goal_stages(turn, points, snap.map_pose[2], stop_each)
+        # どの点に向かっているかの名前を付ける(行けなかったときに「2 番目の経由地点」と知らせる)
+        names = [self.point_name(i, len(points)) for i in range(len(points) - 1)]
+        names += ['ゴール'] * (len(stages) - len(names))
+        stages = [stage + (name,) for stage, name in zip(stages, names)]
+        with self.nav_lock:
+            self.send_stage(stages[0], stages[1:])
         return True
+
+    @staticmethod
+    def count_points(stages):
+        """ゴールの並びの、場所の数(その場で回るだけのものは数えない)."""
+        count, last = 0, None
+        for stage in stages:
+            x, y = stage[1][0], stage[1][1]
+            if last is None or math.hypot(x - last[0], y - last[1]) > 1e-6:
+                count += 1
+            last = (x, y)
+        return count
 
     def send_stage(self, stage, rest):
         """
-        ゴールを送る(点が 1 つなら navigate_to_pose、2 つ以上なら navigate_through_poses).
+        ゴールを 1 つ navigate_to_pose で送る(nav_lock を持って呼ぶ).
 
-        rest は、着いたあとに続けて送るもの(着いてから回るとき)。
+        rest は、このあとに続けて送るもの(経由地点の続き、着いてから回る)。
+        経由地点(通り方が PASS)は、check_pass が近くを通ったのを見て次へ進める。
         """
-        controller, poses = stage
+        controller, pose = stage[0], stage[1]
         self.controller_pub.publish(String(data=controller))
-        if len(poses) == 1:
-            client, goal = self.nav_client, NavigateToPose.Goal()
-            goal.pose = self.pose_stamped(*poses[0])
-        else:
-            client, goal = self.through_client, NavigateThroughPoses.Goal()
-            goal.poses = [self.pose_stamped(*p) for p in poses]
+        goal = NavigateToPose.Goal()
+        goal.pose = self.pose_stamped(*pose)
         self.goal_serial += 1
         serial = self.goal_serial
+        self.current_stage = stage
         self.next_stages = list(rest)
-        future = client.send_goal_async(
+        self.points_left = self.count_points([stage] + list(rest))
+        self.goal_handle = None         # 前のゴールは、新しいゴールで Nav2 が自動でやめる
+        future = self.nav_client.send_goal_async(
             goal, feedback_callback=lambda fb, n=serial: self.on_feedback(n, fb))
         future.add_done_callback(lambda f, n=serial: self.on_goal_response(n, f))
+
+    def check_pass(self):
+        """経由地点の PASS_RADIUS 以内まで来たら、止まらずに次の点を送る(10 回/秒)."""
+        with self.nav_lock:
+            stage = self.current_stage
+            if stage is None or stage[2] != cs.PASS or not self.next_stages \
+                    or self.goal_handle is None:
+                return
+            x, y, _yaw = self.state.snapshot(time.monotonic(), with_history=False).map_pose
+            if math.hypot(x - stage[1][0], y - stage[1][1]) <= cs.PASS_RADIUS:
+                self.send_stage(self.next_stages[0], self.next_stages[1:])
 
     def on_goal_response(self, serial, future):
         handle = future.result()
@@ -469,34 +543,68 @@ class ConsoleNode(Node):
     def on_feedback(self, serial, feedback):
         if serial == self.goal_serial:
             fb = feedback.feedback
-            self.state.on_nav_feedback(fb.distance_remaining,
-                                       getattr(fb, 'number_of_poses_remaining', None),
+            self.state.on_nav_feedback(fb.distance_remaining, self.points_left,
                                        getattr(fb, 'number_of_recoveries', None))
 
     def on_result(self, serial, future):
-        if serial != self.goal_serial:
-            return
-        self.goal_handle = None
-        response = future.result()
-        status = response.status if response is not None else GoalStatus.STATUS_UNKNOWN
-        if status == GoalStatus.STATUS_SUCCEEDED and self.next_stages:
-            # 着いてから回る: 位置に着いたので、その場でゴールの向きに回る
-            self.state.set_nav(cs.NAV_SENDING, '着きました。その場で向きを変えています')
-            self.send_stage(self.next_stages[0], self.next_stages[1:])
-        elif status == GoalStatus.STATUS_SUCCEEDED:
-            self.state.set_nav(cs.NAV_SUCCEEDED)
+        with self.nav_lock:
+            if serial != self.goal_serial:
+                return
+            self.goal_handle = None
+            response = future.result()
+            status = response.status if response is not None else GoalStatus.STATUS_UNKNOWN
+            stage = self.current_stage
+            name = stage[3] if stage is not None and len(stage) > 3 else 'ゴール'
+            note = ''
+            if status == GoalStatus.STATUS_SUCCEEDED:
+                note = self.reached_note(stage, name)
+            if status == GoalStatus.STATUS_SUCCEEDED and self.next_stages:
+                # 経由地点に着いた / 位置に着いたので、その場でゴールの向きに回る
+                here, then = stage[1], self.next_stages[0][1]
+                turning = math.hypot(here[0] - then[0], here[1] - then[1]) < 1e-6
+                text = '着きました。その場で向きを変えています' if turning else \
+                    f'{name}に着きました。次へ向かいます'
+                self.state.set_nav(cs.NAV_SENDING, note or text)
+                self.send_stage(self.next_stages[0], self.next_stages[1:])
+                return
+            self.current_stage = None
+            self.next_stages = []
+        self.finish(status, response, name, note)
+
+    # 「着いた」と言われたのに、点からこれ以上離れていたら知らせる [m]
+    # (Nav2 は、点に道が作れないと、近く(planner の tolerance)の行ける場所をゴールにする)
+    REACHED_WARN_M = 0.3
+
+    def reached_note(self, stage, name):
+        """着いたときに点から離れていれば、その知らせの文(離れていなければ '')."""
+        if stage is None:
+            return ''
+        x, y, _yaw = self.state.snapshot(time.monotonic(), with_history=False).map_pose
+        gap = math.hypot(x - stage[1][0], y - stage[1][1])
+        if gap <= self.REACHED_WARN_M:
+            return ''
+        return (f'⚠ {name}に届きませんでした({gap * 100:.0f} cm 手前まで)。ロボットの大きさで'
+                '近づけない場所かもしれません')
+
+    def finish(self, status, response, name='ゴール', note=''):
+        """自動操縦が終わった(着いた / やめた / 行けなかった)."""
+        if status == GoalStatus.STATUS_SUCCEEDED:
+            self.state.set_nav(cs.NAV_SUCCEEDED, note)
         elif status == GoalStatus.STATUS_CANCELED:
             self.state.set_nav(cs.NAV_CANCELED)
         else:
             result = response.result if response is not None else None
             code = getattr(result, 'error_code', 0)
             text = getattr(result, 'error_msg', '') or (f'エラーの番号 {code}' if code else '')
-            self.state.set_nav(cs.NAV_FAILED, text or '道が見つからないか、行き詰まりました')
+            reason = text or '道が見つからないか、行き詰まりました'
+            self.state.set_nav(cs.NAV_FAILED, f'{name}に行けませんでした: {reason}')
 
     def cancel_goal(self):
         """自動操縦をやめる(走っていなければ何もしない)."""
-        handle = self.goal_handle
-        self.next_stages = []
+        with self.nav_lock:
+            handle = self.goal_handle
+            self.next_stages = []
+            self.current_stage = None
         if handle is None:
             if self.state.snapshot(time.monotonic(), with_history=False).navigating:
                 self.dropped_serial = self.goal_serial  # 返事を待っている途中のゴールは捨てる
@@ -585,6 +693,11 @@ class ConsoleWindow(QMainWindow):
         bar.addWidget(QLabel(' 足回り '))
         bar.addWidget(self.drive_label)
         bar.addSeparator()
+        # 試合: 赤 / 青、スタート位置に合わせる、残り時間、開始 / 止める、リセット(console_match.py)
+        self.match_bar = console_match.MatchBar()
+        self.match_bar.startPoseRequested.connect(self.go_to_start)
+        bar.addWidget(self.match_bar)
+        bar.addSeparator()
         clear = QAction('軌跡を消す', self)
         clear.triggered.connect(self.node.state.clear_trail)
         bar.addAction(clear)
@@ -623,6 +736,7 @@ class ConsoleWindow(QMainWindow):
         goal = QGroupBox('経由地点とゴール(地図をクリックして並べ、Enter で走る)')
         goal_layout = QVBoxLayout(goal)
         self.points_label = QLabel('')
+        self.points_label.setTextFormat(Qt.RichText)
         self.points_label.setWordWrap(True)
         goal_layout.addWidget(self.points_label)
         buttons = QHBoxLayout()
@@ -650,11 +764,32 @@ class ConsoleWindow(QMainWindow):
         turn_row.addStretch(1)
         self.turn_buttons[cs.TURN_WHILE_MOVING].setChecked(True)
         goal_layout.addLayout(turn_row)
+        # 経由地点の通り方(必ず近くを通る。止まらずに通り過ぎるか、止まってから次へか)
+        pass_row = QHBoxLayout()
+        pass_row.addWidget(QLabel('経由地点:'))
+        self.pass_group = QButtonGroup(self)
+        self.pass_buttons = {}
+        for mode in (cs.WAYPOINTS_PASS, cs.WAYPOINTS_STOP):
+            button = QRadioButton(cs.WAYPOINTS_TEXT[mode])
+            button.setFocusPolicy(Qt.NoFocus)
+            self.pass_group.addButton(button)
+            self.pass_buttons[mode] = button
+            pass_row.addWidget(button)
+        pass_row.addStretch(1)
+        self.pass_buttons[cs.WAYPOINTS_PASS].setChecked(True)
+        goal_layout.addLayout(pass_row)
         cancel = QPushButton('自動操縦をやめる')
         cancel.setFocusPolicy(Qt.NoFocus)
         cancel.clicked.connect(self.node.cancel_goal)
         goal_layout.addWidget(cancel)
         column.addWidget(goal)
+
+        # 自動の手順(console_match.py)
+        self.route_group = console_match.RouteGroup(self)
+        self.match_bar.teamChanged.connect(lambda _team: self.route_group.preview())
+        self.match_bar.started.connect(
+            lambda: self.route_group.with_match.isChecked() and self.route_group.run())
+        column.addWidget(self.route_group)
 
         place = QGroupBox('位置を合わせる(AMCL)')
         place_layout = QVBoxLayout(place)
@@ -681,7 +816,43 @@ class ConsoleWindow(QMainWindow):
         note.setWordWrap(True)
         column.addWidget(note)
         column.addStretch(1)
-        return tab
+        scroll = QScrollArea()          # 縦に長いので、はみ出したら巻き取る
+        scroll.setWidgetResizable(True)
+        scroll.setFocusPolicy(Qt.NoFocus)
+        scroll.setWidget(tab)
+        return scroll
+
+    def current_turn(self):
+        return next(m for m, b in self.turn_buttons.items() if b.isChecked())
+
+    def set_turn(self, mode):
+        if mode in self.turn_buttons:
+            self.turn_buttons[mode].setChecked(True)
+
+    def current_waypoints(self):
+        """経由地点の通り方(cs.WAYPOINTS_PASS / cs.WAYPOINTS_STOP)."""
+        return next(m for m, b in self.pass_buttons.items() if b.isChecked())
+
+    def set_waypoints(self, mode):
+        if mode in self.pass_buttons:
+            self.pass_buttons[mode].setChecked(True)
+
+    def go_to_start(self):
+        """選んでいるチームのスタート位置に合わせる(実機: AMCL に教える。シミュレーターは置き直す)."""
+        pose = self.team_start_pose()
+        if pose is not None:
+            self.node.publish_initial_pose(*pose)
+
+    def team_start_pose(self):
+        """フィールドのファイルの、選んでいるチームのスタート位置 (x, y, 向き rad)。なければ None."""
+        info = self.node.state.snapshot(time.monotonic(), with_history=False).field_info or {}
+        pose = (info.get('start_poses') or {}).get(self.match_bar.team)
+        if pose is None:
+            self.statusBar().showMessage(
+                f'フィールドのファイルに {self.match_bar.team} のスタート位置がありません'
+                '(field: start_poses)', 5000)
+            return None
+        return float(pose[0]), float(pose[1]), math.radians(float(pose[2]))
 
     def start_pick(self, mode, hint):
         self.trail.set_pick_mode(mode)
@@ -699,12 +870,19 @@ class ConsoleWindow(QMainWindow):
 
     def update_points(self):
         self.trail.waypoints = list(self.waypoints)
+        # ロボットの大きさで行けない点は赤で印を付けて、理由を出す
+        snap = self.node.state.snapshot(time.monotonic(), with_history=False)
+        problems = self.node.route_problems(self.waypoints, snap)
+        self.trail.waypoint_problems = {index for index, _text in problems}
         self.trail.update()
         n = len(self.waypoints)
         if n == 0:
             text = '地図をクリックすると、経由地点を置きます(ドラッグで向き)。最後に置いた点がゴールです'
         else:
             text = f'{n} か所(最後の {n} 番がゴール)。Enter で走ります'
+        if problems:
+            text += '<br><span style="color:#dc2626">⚠ ' + '<br>⚠ '.join(
+                t for _i, t in problems) + '</span>'
         self.points_label.setText(text)
         self.go_button.setEnabled(n > 0)
         self.undo_button.setEnabled(n > 0)
@@ -714,8 +892,9 @@ class ConsoleWindow(QMainWindow):
         """並べた経由地点を順番に通って、最後の点(ゴール)まで走る."""
         if not self.waypoints:
             return
-        turn = next(m for m, b in self.turn_buttons.items() if b.isChecked())
-        if self.node.send_route(list(self.waypoints), turn):
+        turn = self.current_turn()
+        stop_each = self.current_waypoints() == cs.WAYPOINTS_STOP
+        if self.node.send_route(list(self.waypoints), turn, stop_each):
             self.waypoints = []         # 送ったら、次の道を並べられるように空にする
             self.update_points()
         self.setFocus()
@@ -895,6 +1074,13 @@ class ConsoleWindow(QMainWindow):
         if self.tabs.currentWidget() is self.settings_tab:
             self.settings_tab.refresh(snap)
         self.update_nav(snap)
+        self.match_bar.refresh()
+        self.frame = getattr(self, 'frame', 0) + 1
+        if self.waypoints and self.frame % 15 == 0:     # ロボットが動くと行ける場所も変わるので、ときどき
+            self.update_points()
+        if snap.field_info:
+            self.match_bar.set_duration(float(snap.field_info.get('match_duration_s', 180.0)))
+        self.route_group.tick(now, snap)
         self.on_refresh(snap)
         self.keypad.set_keys(self.keys, self.isActiveWindow(), snap.stopped)
         self.update_header(snap)

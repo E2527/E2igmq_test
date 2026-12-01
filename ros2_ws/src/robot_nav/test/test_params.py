@@ -90,3 +90,30 @@ def test_near_goal_thresholds_are_small_for_waypoints():
         assert c['PathFollowCritic']['threshold_to_consider'] == \
             c['GoalCritic']['threshold_to_consider'], name
         assert c['CostCritic']['near_goal_distance'] <= c['GoalCritic']['threshold_to_consider']
+
+
+def test_example_route_is_readable():
+    """routes/ の手順のファイルが、書き方どおりか(読み込みは swerve_drive の routes.py)."""
+    folder = os.path.join(os.path.dirname(__file__), '..', 'routes')
+    for name in os.listdir(folder):
+        if not name.endswith('.yaml'):
+            continue
+        with open(os.path.join(folder, name), encoding='utf-8') as f:
+            data = yaml.safe_load(f)
+        assert data['route']['team'] in ('red', 'blue'), name
+        for step in data['steps']:
+            assert step['type'] in ('go', 'wait', 'signal'), name
+            if step['type'] == 'go':
+                assert step['points'] and all(len(p) == 3 for p in step['points']), name
+
+
+def test_paths_that_pass_twice_are_split_at_turnarounds():
+    """行って戻る道で行ったり来たりしないように、折り返す点で道を区切る(向きは気にしない)."""
+    import math
+    controller = params(load(), 'controller_server')
+    for name in controller['controller_plugins']:
+        c = controller[name]
+        assert c['enforce_path_inversion'] is True, name
+        # 道の途中の点の向きは 0° なので、向きで待たない(待つと、折り返す点で止まってしまう)
+        assert c['inversion_yaw_tolerance'] > math.pi, name
+        assert 0.05 <= c['inversion_xy_tolerance'] <= 0.5, name

@@ -172,22 +172,30 @@ def test_nav_goal_plan_and_finish():
 def test_goal_stages():
     # 走りながら回る: 1 回で、回る部品を使う
     assert cs.goal_stages(cs.TURN_WHILE_MOVING, [(1.0, 2.0, 1.5)], 0.0) == \
-        [(cs.CONTROLLER_TURNING, [(1.0, 2.0, 1.5)])]
+        [(cs.CONTROLLER_TURNING, (1.0, 2.0, 1.5), cs.ARRIVE)]
     # 着いてから回る: 今の向きのまま走って、その場で回る
     assert cs.goal_stages(cs.TURN_ON_ARRIVAL, [(1.0, 2.0, 1.5)], 0.2) == \
-        [(cs.CONTROLLER_KEEP, [(1.0, 2.0, 0.2)]), (cs.CONTROLLER_KEEP, [(1.0, 2.0, 1.5)])]
+        [(cs.CONTROLLER_KEEP, (1.0, 2.0, 0.2), cs.ARRIVE),
+         (cs.CONTROLLER_KEEP, (1.0, 2.0, 1.5), cs.ARRIVE)]
     # 向きがほとんど同じなら、回らない(-π と π も同じ向き)
     assert len(cs.goal_stages(cs.TURN_ON_ARRIVAL, [(1.0, 2.0, math.pi)], -math.pi + 0.01)) == 1
 
 
 def test_goal_stages_with_waypoints():
     route = [(0.5, 0.0, 1.0), (1.0, 1.0, 2.0), (2.0, 1.0, 0.5)]     # 最後がゴール
-    # 走りながら回る: 全部の点を 1 回で送る
-    assert cs.goal_stages(cs.TURN_WHILE_MOVING, route, 0.0) == [(cs.CONTROLLER_TURNING, route)]
+    # 経由地点は 1 か所ずつ、今の向きのまま。近くを通ったら次へ(PASS)。ゴールは着くまで(ARRIVE)
+    stages = cs.goal_stages(cs.TURN_WHILE_MOVING, route, 0.3)
+    assert stages == [(cs.CONTROLLER_TURNING, (0.5, 0.0, 0.3), cs.PASS),
+                      (cs.CONTROLLER_TURNING, (1.0, 1.0, 0.3), cs.PASS),
+                      (cs.CONTROLLER_TURNING, (2.0, 1.0, 0.5), cs.ARRIVE)]
+    # 止まって通る: 経由地点でも着くまで待つ
+    assert [s[2] for s in cs.goal_stages(cs.TURN_WHILE_MOVING, route, 0.3, stop_each=True)] == \
+        [cs.ARRIVE] * 3
     # 着いてから回る: 今の向きのまま全部の点を通り、ゴールでだけ回る
     stages = cs.goal_stages(cs.TURN_ON_ARRIVAL, route, 0.0)
-    assert stages[0] == (cs.CONTROLLER_KEEP, [(0.5, 0.0, 0.0), (1.0, 1.0, 0.0), (2.0, 1.0, 0.0)])
-    assert stages[1] == (cs.CONTROLLER_KEEP, [(2.0, 1.0, 0.5)])
+    assert [s[1] for s in stages] == [(0.5, 0.0, 0.0), (1.0, 1.0, 0.0), (2.0, 1.0, 0.0),
+                                      (2.0, 1.0, 0.5)]
+    assert all(s[0] == cs.CONTROLLER_KEEP for s in stages)
 
 
 def test_amcl_fixes_are_recorded():

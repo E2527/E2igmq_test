@@ -232,3 +232,26 @@ def test_gn10_heights_are_used(tmp_path):
     ]), encoding='utf-8')
     field = fm.load_field(str(path))
     assert [(s.z_min, s.z_max) for s in field.shapes] == [(0.0, 0.2), (0.6, 0.86)]
+
+
+def test_match_info():
+    field = fm.parse_field({'field': {
+        'x_range': [-3, 3], 'y_range': [-2, 2],
+        'start_poses': {'red': {'x': -2.5, 'y': -1.5, 'yaw_deg': 0},
+                        'blue': {'x': -2.5, 'y': 1.5}},
+        'match': {'duration_s': 150, 'mirror': 'y'}}})
+    assert field.start_poses['blue'] == (-2.5, 1.5, 0.0)
+    assert field.match_duration_s == 150 and field.mirror == 'y'
+    info = fm.field_info(field)
+    assert info['start_poses']['red'] == [-2.5, -1.5, 0.0] and info['mirror'] == 'y'
+    plain = fm.parse_field({'field': {'x_range': [-1, 1], 'y_range': [-1, 1]}})
+    assert plain.start_poses == {} and plain.match_duration_s == 180 and plain.mirror == ''
+    with pytest.raises(fm.FieldError):
+        fm.parse_field({'field': {'x_range': [-1, 1], 'y_range': [-1, 1],
+                                  'match': {'mirror': 'z'}}})
+
+
+def test_example_field_has_match():
+    import os
+    field = fm.load_field(os.path.join(os.path.dirname(__file__), '..', 'fields', 'example.yaml'))
+    assert set(field.start_poses) >= {'red', 'blue'} and field.mirror == 'y'

@@ -183,6 +183,13 @@ class SimulatorWindow(rc.ConsoleWindow):
 
     # ---- ロボットを置く・障害物 ----
 
+    def go_to_start(self):
+        """選んでいるチームのスタート位置に置き直す(AMCL には sim_world_node が知らせる)."""
+        pose = self.team_start_pose()
+        if pose is not None:
+            self.node.teleport(*pose)
+            self.after_teleport()
+
     def on_pose_picked(self, mode, x, y, yaw):
         if mode == 'pose':
             self.node.teleport(x, y, yaw)

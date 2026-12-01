@@ -131,6 +131,13 @@ controller_server:
       vy_std: 0.2
       wz_std: 0.4
       prune_distance: 1.7
+      # 同じところを 2 回通る道(行って戻るなど)で、行きの途中なのに帰りの道まで進んだとみなして、
+      # 行ったり来たりしないように、道が折り返す点(進む向きが反対になる点)で区切る。
+      # 折り返す点に 0.2 m まで近づいたら、その先の道を使う。道の途中の点には向きが入っていない(0°)ので、
+      # 向きは気にしない(inversion_yaw_tolerance を π より大きく)
+      enforce_path_inversion: true
+      inversion_xy_tolerance: 0.2
+      inversion_yaw_tolerance: 3.2
       transform_tolerance: 0.1
       temperature: 0.3
       gamma: 0.015
@@ -207,6 +214,13 @@ controller_server:
       vy_std: 0.2
       wz_std: 0.4
       prune_distance: 3.0           # 道をこれだけ先まで見る [m](threshold_to_consider より長く)
+      # 同じところを 2 回通る道(行って戻るなど)で、行きの途中なのに帰りの道まで進んだとみなして、
+      # 行ったり来たりしないように、道が折り返す点(進む向きが反対になる点)で区切る。
+      # 折り返す点に 0.2 m まで近づいたら、その先の道を使う。道の途中の点には向きが入っていない(0°)ので、
+      # 向きは気にしない(inversion_yaw_tolerance を π より大きく)
+      enforce_path_inversion: true
+      inversion_xy_tolerance: 0.2
+      inversion_yaw_tolerance: 3.2
       transform_tolerance: 0.1
       temperature: 0.3
       gamma: 0.015

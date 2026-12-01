@@ -49,25 +49,39 @@ CONTROLLER_TURNING = 'FollowPathTurning'    # ゴールの 2 m 手前から、�
 TURN_DONE_RAD = math.radians(3.0)           # 向きがこれ以下しか違わなければ、着いてから回らない
 
 
-def goal_stages(mode, points, current_yaw):
-    """
-    経由地点の並び(最後がゴール)を、Nav2 に順番に送るものに分ける.
+# 経由地点の通り方
+PASS = 'pass'           # この点の PASS_RADIUS 以内まで来たら、止まらずに次の点へ
+ARRIVE = 'arrive'       # この点に着いて(Nav2 が「着いた」と言って)から、次の点へ
+PASS_RADIUS = 0.2       # 経由地点を「通った」とみなす距離 [m]
+WAYPOINTS_PASS, WAYPOINTS_STOP = 'pass', 'stop'
+WAYPOINTS_TEXT = {WAYPOINTS_PASS: '通り過ぎる(止まらない)', WAYPOINTS_STOP: '止まって通る'}
 
-    points は [(x, y, 向き)]。返すのは [(道に沿って走る部品の名前, [(x, y, 向き)])]。
-    点が 1 つなら navigate_to_pose、2 つ以上なら navigate_through_poses で送る。
-    向きを使うのはゴール(最後の点)だけ(経由地点は通り過ぎるだけなので、向きは気にしない)。
-        着いてから回る: 1. 今の向きのまま全部の点を通ってゴールまで走る → 2. その場でゴールの向きに回る
-        走りながら回る: 1 回だけ(ゴールの手前から、走りながらゴールの向きに回る部品で)
+
+def goal_stages(mode, points, current_yaw, stop_each=False):
+    """
+    経由地点の並び(最後がゴール)を、Nav2 に 1 か所ずつ送るものに分ける.
+
+    points は [(x, y, 向き)]。返すのは [(道に沿って走る部品の名前, (x, y, 向き), 通り方)]。
+    1 か所ずつ navigate_to_pose で送り、経由地点は PASS_RADIUS 以内まで来たら次へ進む
+    (stop_each なら、止まってから次へ)。必ず経由地点の近くを通る
+    (Nav2 の navigate_through_poses は、0.7 m 手前で「通った」とみなして角をショートカットする)。
+    向きを使うのはゴール(最後の点)だけ。経由地点は今の向きのまま通る。
+        着いてから回る: 今の向きのまま全部の点を通ってゴールまで走る → その場でゴールの向きに回る
+        走りながら回る: ゴールの手前から、走りながらゴールの向きに回る部品で
     """
     points = [tuple(float(v) for v in p) for p in points]
     gx, gy, gyaw = points[-1]
+    through = ARRIVE if stop_each else PASS
+    controller = CONTROLLER_KEEP if mode == TURN_ON_ARRIVAL else CONTROLLER_TURNING
+    stages = [(controller, (x, y, current_yaw), through) for x, y, _ in points[:-1]]
     if mode == TURN_ON_ARRIVAL:
-        stages = [(CONTROLLER_KEEP, [(x, y, current_yaw) for x, y, _ in points])]
+        stages.append((controller, (gx, gy, current_yaw), ARRIVE))
         diff = math.atan2(math.sin(gyaw - current_yaw), math.cos(gyaw - current_yaw))
         if abs(diff) > TURN_DONE_RAD:
-            stages.append((CONTROLLER_KEEP, [(gx, gy, gyaw)]))
+            stages.append((controller, (gx, gy, gyaw), ARRIVE))
         return stages
-    return [(CONTROLLER_TURNING, points)]
+    stages.append((controller, (gx, gy, gyaw), ARRIVE))
+    return stages
 
 
 @dataclass(frozen=True)
@@ -212,6 +226,7 @@ class Snapshot:
     settings: dict = field(default_factory=dict)    # ノードの設定 {ノード: {名前: 値}}(「設定」タブ)
     setting_messages: dict = field(default_factory=dict)    # {ノード: 最後の知らせの文}
     joy: tuple = None                   # ゲームパッドの入力 (軸の並び, ボタンの並び)(届いていなければ None)
+    field_info: dict = None             # 試合の情報(/field/info。スタート位置、試合の時間、赤・青の対称)
     mux_source: str = None              # 今 /cmd_vel に通している指令('teleop' / 'nav' / ''。分からなければ None)
 
     @property
@@ -276,6 +291,7 @@ class ConsoleState:
         self._settings = {}             # ノード → {名前: 値}
         self._setting_messages = {}
         self._joy = None                # (時刻, 軸, ボタン)
+        self._field_info = None
 
     # ---- 書き込む(ROS のコールバックから) ----
 
@@ -362,6 +378,11 @@ class ConsoleState:
     def set_setting_message(self, node, text):
         with self._lock:
             self._setting_messages[node] = text
+
+    def on_field_info(self, info):
+        """試合の情報(/field/info の JSON を読んだ辞書)."""
+        with self._lock:
+            self._field_info = dict(info)
 
     def on_joy(self, axes, buttons, now):
         with self._lock:
@@ -485,6 +506,7 @@ class ConsoleState:
             snap.plan = list(self._plan)
             snap.settings = {node: dict(values) for node, values in self._settings.items()}
             snap.setting_messages = dict(self._setting_messages)
+            snap.field_info = dict(self._field_info) if self._field_info else None
             if self._joy is not None and now - self._joy[0] < SCAN_TIMEOUT_S:
                 snap.joy = self._joy[1:]
             for (dev_id, param_id), (value, status, t) in self._params.items():
