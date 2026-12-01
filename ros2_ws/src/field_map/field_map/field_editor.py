@@ -18,6 +18,7 @@
 """
 
 import copy
+import faulthandler
 import json
 import math
 import os
@@ -388,6 +389,7 @@ class FieldEditor(QMainWindow):
         self.bg_item.setTransformationMode(Qt.SmoothTransformation)
         self.scene.addItem(self.bg_item)
         self.items = []
+        self.removed_items = []
 
         self.make_toolbar()
         self.make_panel()
@@ -672,8 +674,13 @@ class FieldEditor(QMainWindow):
         self.shapes を入れ替える前に呼ぶ(絵は図形の番号で中身を見るので、図形の並びが先に短くなると、
         外す途中で Qt が大きさを聞いたときに、ない番号を見て落ちていた)。
         """
+        self.scene.blockSignals(True)       # 外す途中で「選んだ図形が変わった」が呼ばれないように
         for item in self.items:
+            item.setSelected(False)
             self.scene.removeItem(item)
+        self.scene.blockSignals(False)
+        # 外した絵は、次に外すときまで捨てずに持っておく(Qt がまだ指していても落ちないように)
+        self.removed_items = self.items
         self.items = []
 
     def rebuild(self, select=()):
@@ -1287,6 +1294,7 @@ def main(argv=None):
     if not os.path.exists(path) and os.sep not in args.field:
         path = os.path.join(fm.SOURCE_FIELDS if os.path.isdir(fm.SOURCE_FIELDS)
                             else os.getcwd(), args.field + '.yaml')
+    faulthandler.enable()       # Qt の中で落ちたときも、どこで落ちたかをターミナルに出す
     app = QApplication(sys.argv[:1])
     # ボタンの処理の中でエラーが起きても、ウィンドウごと閉じないようにする(内容はターミナルに出す)
     sys.excepthook = lambda *error: traceback.print_exception(*error)
