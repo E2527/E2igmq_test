@@ -9,6 +9,7 @@
     ・右の欄で、名前・位置・大きさ・回転・高さを数字で直す
     ・フィールドの図(画像)を下に敷いて、上からなぞる(2 つの点で縮尺と位置を合わせる)
     ・画像の黒いところ(または選んだ色)から、図形を自動で作る
+    ・赤・青のスタート位置と向き、試合の時間と赤・青の対称を決める(「スタート」の欄)
     ・保存すると YAML に書き出す。field_map_node が動いていれば、地図(/map)もすぐ変わる
 
 色の意味: 青 = 通れない・LiDAR に映る、オレンジ(斜線)= 通れないが LiDAR に映らない、
@@ -33,8 +34,8 @@ from PyQt5.QtWidgets import (QAction, QActionGroup, QApplication, QCheckBox, QCo
                              QGraphicsDropShadowEffect, QGraphicsItem,
                              QGraphicsPixmapItem, QGraphicsScene,
                              QGraphicsSimpleTextItem, QGraphicsView, QHBoxLayout, QInputDialog,
-                             QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QSlider,
-                             QSpinBox, QTabWidget, QToolBar, QVBoxLayout, QWidget)
+                             QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QScrollArea,
+                             QSlider, QSpinBox, QTabWidget, QToolBar, QVBoxLayout, QWidget)
 import yaml
 
 from . import field as fm
@@ -52,6 +53,8 @@ COLORS = {    # (塗り, ふち)
     'lidar': (QColor(109, 91, 216, 70), QColor('#6d5bd8')),
     'none': (QColor(154, 163, 178, 40), QColor('#9aa3b2')),
 }
+TEAM_COLORS = {'red': QColor('#dc2626'), 'blue': QColor('#2563eb')}
+START_MARK_M = 0.25     # スタート位置の印の半径 [m](ロボットの大きさではない、目安)
 HANDLE_PX = 7           # 角の点の大きさ [画面の点]
 SNAP_STEPS = (('吸着なし', 0.0), ('1 cm', 0.01), ('5 cm', 0.05), ('10 cm', 0.1))
 
@@ -320,6 +323,7 @@ class FieldView(QGraphicsView):
         painter.setPen(pen)
         painter.setBrush(Qt.NoBrush)
         painter.drawRect(QRectF(scene_point(x0, y1), scene_point(x1, y0)))
+        self.editor.draw_starts(painter)
         self.editor.draw_tool_preview(painter)
 
     def mousePressEvent(self, event):
@@ -454,6 +458,11 @@ class FieldEditor(QMainWindow):
         tabs.setMinimumWidth(380)
         tabs.addTab(self.make_shape_tab(), '図形')
         tabs.addTab(self.make_field_tab(), 'フィールド')
+        start = QScrollArea()                       # 欄が多いので、縦にスクロールできるようにする
+        start.setWidgetResizable(True)
+        start.setFrameShape(QScrollArea.NoFrame)
+        start.setWidget(self.make_start_tab())
+        tabs.addTab(start, 'スタート')
         tabs.addTab(self.make_image_tab(), '画像')
         container = QWidget()
         layout = QVBoxLayout(container)
@@ -545,6 +554,57 @@ class FieldEditor(QMainWindow):
         fit = QPushButton('図形が全部入る広さにする')
         fit.clicked.connect(self.fit_field_to_shapes)
         form.addRow(fit)
+        return tab
+
+    def make_start_tab(self):
+        tab = QWidget()
+        form = QFormLayout(tab)
+        note = QLabel('コンソールの「スタートへ」とシミュレーターで使います。\n'
+                      '「地図で置く」→ 地図をクリック(ドラッグで向き)')
+        note.setWordWrap(True)
+        form.addRow(note)
+        self.st = {}
+        self.st_problem = {}
+        for team in fio.TEAMS:
+            color = TEAM_COLORS[team].name()
+            title = QLabel(f'<b style="color:{color}">■ {fio.TEAM_TEXT[team]}のスタート</b>')
+            form.addRow(title)
+            boxes = {'x': self.spin(-100, 100), 'y': self.spin(-100, 100),
+                     'yaw': self.spin(-180, 180, 1, 5, ' °')}
+            boxes['yaw'].setWrapping(True)
+            for key, label in (('x', 'x(前)'), ('y', 'y(左)'), ('yaw', '向き(0 が +x、左回りが正)')):
+                boxes[key].valueChanged.connect(lambda _=0, t=team: self.panel_to_start(t))
+                form.addRow(label, boxes[key])
+            self.st[team] = boxes
+            row = QHBoxLayout()
+            place = QPushButton('地図で置く')
+            place.clicked.connect(lambda _=False, t=team: self.set_tool('start_' + t))
+            row.addWidget(place)
+            other = 'blue' if team == 'red' else 'red'
+            copy_button = QPushButton(f'{fio.TEAM_TEXT[other]}を反転して作る')
+            copy_button.setToolTip('下の「赤と青の対称」で、反対のチームの位置と向きを反転して入れる')
+            copy_button.clicked.connect(
+                lambda _=False, t=team, o=other: self.mirror_start_from(o, t))
+            row.addWidget(copy_button)
+            remove = QPushButton('消す')
+            remove.clicked.connect(lambda _=False, t=team: self.remove_start(t))
+            row.addWidget(remove)
+            form.addRow(row)
+            self.st_problem[team] = QLabel('')
+            self.st_problem[team].setWordWrap(True)
+            form.addRow(self.st_problem[team])
+        form.addRow(QLabel('<b>試合</b>'))
+        self.match_time = self.spin(1, 3600, 0, 10, ' 秒')
+        self.match_time.valueChanged.connect(self.panel_to_match)
+        form.addRow('試合の時間', self.match_time)
+        self.match_mirror = QComboBox()
+        for text, value in (('y を反転(上下が逆)', 'y'), ('x を反転(左右が逆)', 'x'), ('反転しない', '')):
+            self.match_mirror.addItem(text, value)
+        self.match_mirror.currentIndexChanged.connect(self.panel_to_match)
+        form.addRow('赤と青の対称', self.match_mirror)
+        mirror_note = QLabel('自動の手順を反対のチームで走るときも、これで反転します')
+        mirror_note.setWordWrap(True)
+        form.addRow(mirror_note)
         return tab
 
     def make_image_tab(self):
@@ -640,6 +700,7 @@ class FieldEditor(QMainWindow):
         self.update_title()
         self.refresh_items()
         self.show_selection()
+        self.load_start_panel()         # 図形が動いたら、スタート位置が図形の中かを調べ直す
 
     def restore(self, state):
         selected = self.selected_indexes()
@@ -763,7 +824,10 @@ class FieldEditor(QMainWindow):
                 'circle': '中心からドラッグして円を描く',
                 'polygon': 'クリックで角を足す。ダブルクリックか Enter で終わる(Esc でやめる)',
                 'calibrate': f'画像の上で、座標が分かる点をクリック({len(self.calib_clicks) + 1} / 2 点目)',
-                'pick': '画像の上で、取り出したい色の場所をクリック'}.get(self.tool, '')
+                'pick': '画像の上で、取り出したい色の場所をクリック',
+                'start_red': '赤のスタート位置をクリック(ドラッグすると、その向き。Esc でやめる)',
+                'start_blue': '青のスタート位置をクリック(ドラッグすると、その向き。Esc でやめる)',
+                }.get(self.tool, '')
 
     def tool_press(self, scene_pos):
         if self.tool == 'select':
@@ -782,10 +846,22 @@ class FieldEditor(QMainWindow):
             self.calibrate_click(x, y)
         elif self.tool == 'pick':
             self.pick_from_image(x, y)
+        elif self.tool.startswith('start_'):
+            old = fio.get_start(self.info, self.tool[6:])
+            self.draft = [point, point, old[2] if old else 0.0]
         self.view.viewport().update()
         return True
 
     def tool_move(self, scene_pos):
+        if self.tool.startswith('start_') and self.draft:
+            x, y = field_point(scene_pos)
+            (px, py), _, yaw = self.draft[0], self.draft[1], self.draft[2]
+            if math.hypot(x - px, y - py) > 0.05:           # 少しドラッグしたら、その向き
+                yaw = math.degrees(math.atan2(y - py, x - px))
+                yaw = round(yaw / 5.0) * 5.0                # 5 度ずつ
+            self.draft = [self.draft[0], (x, y), yaw]
+            self.view.viewport().update()
+            return True
         if self.tool not in ('box', 'circle', 'polygon') or not self.draft:
             return False
         x, y = field_point(scene_pos)
@@ -794,6 +870,16 @@ class FieldEditor(QMainWindow):
         return True
 
     def tool_release(self, scene_pos):
+        if self.tool.startswith('start_') and self.draft:
+            team = self.tool[6:]
+            (x, y), _, yaw = self.draft
+            self.draft = []
+            fio.set_start(self.info, team, (x, y, yaw))
+            self.set_tool('select')
+            self.load_start_panel()
+            self.commit()
+            self.view.viewport().update()
+            return True
         if self.tool not in ('box', 'circle') or len(self.draft) != 2:
             return self.tool != 'select'
         (x0, y0), (x1, y1) = self.draft
@@ -965,6 +1051,98 @@ class FieldEditor(QMainWindow):
         robot = info.get('robot_height')
         self.fd_robot.setText('' if robot is None else f'{robot:g}')
         self.updating_panel = False
+        self.load_start_panel()
+
+    # ---- スタート位置 ----
+
+    def load_start_panel(self):
+        self.updating_panel = True
+        for team, boxes in self.st.items():
+            pose = fio.get_start(self.info, team)
+            for key, value in zip(('x', 'y', 'yaw'), pose or (0.0, 0.0, 0.0)):
+                boxes[key].setValue(value)
+            problem = fio.start_problem(self.info, self.shapes, pose) if pose else ''
+            if pose is None:
+                text = '<span style="color:#6b7280">まだ置いていません</span>'
+            elif problem:
+                text = f'<span style="color:#dc2626">× {problem}</span>'
+            else:
+                text = ''
+            self.st_problem[team].setText(text)
+        duration, mirror = fio.get_match(self.info)
+        self.match_time.setValue(duration)
+        self.match_mirror.setCurrentIndex(max(0, self.match_mirror.findData(mirror)))
+        self.updating_panel = False
+
+    def panel_to_start(self, team):
+        if self.updating_panel:
+            return
+        boxes = self.st[team]
+        fio.set_start(self.info, team, (boxes['x'].value(), boxes['y'].value(),
+                                        boxes['yaw'].value()))
+        self.load_start_panel()
+        self.commit()
+        self.view.viewport().update()
+
+    def panel_to_match(self):
+        if self.updating_panel:
+            return
+        fio.set_match(self.info, self.match_time.value(), self.match_mirror.currentData())
+        self.commit()
+
+    def mirror_start_from(self, source, team):
+        pose = fio.get_start(self.info, source)
+        if pose is None:
+            QMessageBox.information(self, 'スタート位置がありません',
+                                    f'先に{fio.TEAM_TEXT[source]}のスタート位置を置いてください')
+            return
+        _, mirror = fio.get_match(self.info)
+        if not mirror:
+            QMessageBox.information(self, '反転しない設定です', '下の「赤と青の対称」を選んでください')
+            return
+        fio.set_start(self.info, team, fio.mirror_start(pose, mirror))
+        self.load_start_panel()
+        self.commit()
+        self.view.viewport().update()
+
+    def remove_start(self, team):
+        fio.set_start(self.info, team, None)
+        self.load_start_panel()
+        self.commit()
+        self.view.viewport().update()
+
+    def draw_starts(self, painter):
+        """地図に、赤・青のスタート位置(丸と向きの矢印)を描く。置いている途中は、その位置."""
+        poses = {team: fio.get_start(self.info, team) for team in fio.TEAMS}
+        if self.tool.startswith('start_') and self.draft:
+            (x, y), _, yaw = self.draft
+            poses[self.tool[6:]] = (x, y, yaw)
+        for team, pose in poses.items():
+            if pose is None:
+                continue
+            x, y, yaw = pose
+            color = TEAM_COLORS[team]
+            pen = QPen(color, 2)
+            pen.setCosmetic(True)
+            painter.setPen(pen)
+            fill = QColor(color)
+            fill.setAlpha(50)
+            painter.setBrush(fill)
+            r = START_MARK_M
+            painter.drawEllipse(scene_point(x, y), r, r)
+            yaw_rad = math.radians(yaw)
+            tip = (x + r * 1.6 * math.cos(yaw_rad), y + r * 1.6 * math.sin(yaw_rad))
+            painter.drawLine(scene_point(x, y), scene_point(*tip))
+            for side in (2.6, -2.6):                        # 矢印の先
+                end = (tip[0] + r * 0.5 * math.cos(yaw_rad + side),
+                       tip[1] + r * 0.5 * math.sin(yaw_rad + side))
+                painter.drawLine(scene_point(*tip), scene_point(*end))
+            painter.save()                                  # 文字は拡大しても同じ大きさ
+            point = painter.transform().map(scene_point(x, y))
+            painter.resetTransform()
+            painter.setPen(color)
+            painter.drawText(point + QPointF(-6, 5), fio.TEAM_TEXT[team])
+            painter.restore()
 
     def panel_to_field(self):
         if self.updating_panel:

@@ -184,3 +184,35 @@ def test_flow_quotes_tricky_names():
     assert fio._flow('yes') == '"yes"'                     # YAML で true になってしまう
     assert fio._flow(0.30000001) == '0.3' and fio._flow(2.0) == '2.0'
     assert not math.isnan(float(fio._flow(1e-9)))
+
+
+def test_start_poses_set_mirror_and_round_trip(tmp_path):
+    info, shapes = fio.new_document()
+    assert fio.get_start(info, 'red') is None
+    fio.set_start(info, 'red', (-2.5, -1.5, 270.0))          # 270 度 → -90 度にそろえる
+    assert fio.get_start(info, 'red') == (-2.5, -1.5, -90.0)
+    fio.set_match(info, 120, 'y')
+    duration, mirror = fio.get_match(info)
+    fio.set_start(info, 'blue', fio.mirror_start(fio.get_start(info, 'red'), mirror))
+    assert fio.get_start(info, 'blue') == (-2.5, 1.5, 90.0)
+    assert fio.mirror_start((1.0, 0.5, 30.0), 'x') == (-1.0, 0.5, 150.0)
+    path = tmp_path / 'f.yaml'
+    path.write_text(fio.dump_document(info, shapes), encoding='utf-8')
+    field = fm.load_field(str(path))                          # 地図のノードもそのまま読める
+    assert field.start_poses == {'red': (-2.5, -1.5, -90.0), 'blue': (-2.5, 1.5, 90.0)}
+    assert field.match_duration_s == 120 and field.mirror == 'y'
+    fio.set_start(info, 'red', None)
+    fio.set_start(info, 'blue', None)
+    assert 'start_poses' not in info
+
+
+def test_start_problem():
+    info, _ = fio.new_document()
+    shapes = [{'type': 'box', 'name': '台', 'x': 0.0, 'y': 0.0, 'size_x': 1.0, 'size_y': 1.0},
+              {'type': 'box', 'name': 'テープ', 'x': 2.0, 'y': 0.0, 'size_x': 0.5, 'size_y': 0.5,
+               'passable': True},
+              {'type': 'circle', 'name': '柱', 'x': -2.0, 'y': 1.0, 'radius': 0.2}]
+    assert fio.start_problem(info, shapes, (0.1, 0.1, 0)) == '通れない図形「台」の中です'
+    assert fio.start_problem(info, shapes, (-2.05, 1.0, 0)) == '通れない図形「柱」の中です'
+    assert fio.start_problem(info, shapes, (2.0, 0.0, 0)) == ''        # 通れる図形の上は OK
+    assert fio.start_problem(info, shapes, (5.0, 0.0, 0)) == 'フィールドの外です'
