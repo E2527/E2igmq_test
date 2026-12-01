@@ -576,3 +576,35 @@ class ConsoleState:
         if not snap.rows:
             return STALE, 'ロボットからの知らせを待っています'
         return OK, 'すべて OK'
+
+
+# Nav2 の失敗の番号(nav2_msgs の ComputePathToPose / FollowPath の error_code)の意味
+NAV_ERRORS = {
+    100: '道に沿って走れませんでした',
+    101: '走るための部品(controller)の名前がおかしい',
+    102: '位置(TF)が届いていません',
+    103: '道が無効でした',
+    104: '進めなくなりました(しばらく動けなかった)',
+    105: '走るための計算ができませんでした(まわりがふさがっているかもしれません)',
+    106: '走るための計算に時間がかかりすぎました',
+    200: '道が見つかりませんでした',
+    201: '道を探す部品(planner)の名前がおかしい',
+    202: '位置(TF)が届いていません',
+    203: 'ロボットが地図の外にいます',
+    204: 'ゴールが地図の外です',
+    205: 'ロボットの今の位置が、障害物の中か、すぐそばです',
+    206: 'ゴールが障害物の中か、すぐそばです',
+    207: '道を探すのに時間がかかりすぎました',
+    208: '道が見つかりませんでした。ロボットの今の位置が障害物のすぐそばか、ゴールまでロボットが通れる'
+         'すき間がつながっていません',
+}
+
+
+def nav_error_text(code, message=''):
+    """Nav2 の失敗の理由の文(番号の意味 + Nav2 の文)."""
+    meaning = NAV_ERRORS.get(code)
+    if meaning is None and code:
+        meaning = {1: '道に沿って走れませんでした', 2: '道が見つかりませんでした'}.get(
+            code // 100, '自動操縦が止まりました')
+    parts = [p for p in (meaning, f'エラーの番号 {code}' if code else '', message) if p]
+    return '。'.join(parts) if parts else '道が見つからないか、行き詰まりました'

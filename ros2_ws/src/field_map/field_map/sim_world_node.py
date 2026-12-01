@@ -2,6 +2,7 @@
 シミュレーションの世界のノード: ロボットの「本当の位置」を持ち、置き直しを受け付ける.
 
     ros2 run field_map sim_world_node --ros-args -p field:=example -p start:=red
+    (start を書かなければ、フィールドに赤のスタート位置があればそこ、なければ (0, 0) から始める)
 
 受け取るもの:
     /odom          … 足回りのオドメトリ。これに滑りと向きのずれ(/sim/faults)を足して本当の位置を進める
@@ -68,6 +69,9 @@ class SimWorld(Node):
         self.create_subscription(String, '/sim/faults', self.on_faults, LATCHED)
         self.send_map_to_odom()
         self.load_start_poses()
+        if not self.start and 'red' in self.poses:
+            # 指定がなければ、フィールドの赤のスタート位置から始める((0, 0) は障害物の中かもしれない)
+            self.start = 'red'
         if self.start:
             if self.start in self.poses:
                 self.tracker.teleport(self.poses[self.start])

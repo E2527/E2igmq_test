@@ -77,7 +77,7 @@ from . import console_widgets as widgets
 from . import robot_config
 from . import robot_status
 from . import routes
-from .reach import CUT, ReachMap
+from .reach import CUT, ReachMap, STUCK
 from .teleop_keys import KEY_DIRECTIONS, twist_from_keys
 
 QT_KEYS = {Qt.Key_W: 'w', Qt.Key_A: 'a', Qt.Key_S: 's', Qt.Key_D: 'd', Qt.Key_Q: 'q',
@@ -434,6 +434,11 @@ class ConsoleNode(Node):
         out = []
         size = f'ロボットの半径 {self.robot_radius * 100:.0f} cm'
         for index, kind in reach.problems(snap.map_pose[:2], points):
+            if kind == STUCK:
+                out.append((index, 'ロボットの今の位置が、障害物の中か、すぐそば(または地図の外)で、'
+                                   'どこにも行けません。「スタートへ」で置き直すか、手で動かしてください'
+                                   '(シミュレーターは「スタート位置」のボタンでも置けます)'))
+                continue
             name = self.point_name(index, len(points))
             if kind == CUT:
                 out.append((index, f'{name}には、ロボットの大きさ({size})で通れるすき間がなく、'
@@ -595,8 +600,7 @@ class ConsoleNode(Node):
         else:
             result = response.result if response is not None else None
             code = getattr(result, 'error_code', 0)
-            text = getattr(result, 'error_msg', '') or (f'エラーの番号 {code}' if code else '')
-            reason = text or '道が見つからないか、行き詰まりました'
+            reason = cs.nav_error_text(code, getattr(result, 'error_msg', ''))
             self.state.set_nav(cs.NAV_FAILED, f'{name}に行けませんでした: {reason}')
 
     def cancel_goal(self):

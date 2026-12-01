@@ -1,5 +1,5 @@
 from swerve_drive import console_state as cs
-from swerve_drive.reach import CUT, NEAR, ReachMap
+from swerve_drive.reach import CUT, NEAR, ReachMap, STUCK
 
 
 def make_grid(rows):
@@ -47,3 +47,13 @@ def test_start_near_a_wall_still_finds_its_room():
     reach = ReachMap(make_grid(ROOMS), radius=0.2)
     # ロボットが壁ぎわ(半径より近い)にいても、近くの置けるマスの島を使う
     assert reach.problems((0.15, 0.5), [(0.5, 0.5, 0.0)]) == []
+
+
+def test_robot_inside_an_obstacle_is_stuck():
+    rows = list(ROOMS)
+    rows[4] = '#....#####.........#'            # 左の部屋のまん中に、太い柱
+    rows[5] = '#....#####.........#'
+    rows[6] = '#....#####.........#'
+    reach = ReachMap(make_grid(rows), radius=0.1)
+    assert reach.problems((0.7, 0.5), [(1.5, 0.5, 0.0)]) == [(-1, STUCK)]
+    assert reach.problems((5.0, 5.0), [(1.5, 0.5, 0.0)]) == [(-1, STUCK)]     # 地図の外

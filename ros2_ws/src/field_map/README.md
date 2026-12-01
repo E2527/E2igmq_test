@@ -144,7 +144,7 @@ shapes:
 
 - ロボットの「本当の位置」(`/sim/truth`)を持ちます。オドメトリの動きに、シミュレーターで入れたタイヤの滑りと向きのずれを足して進めるので、本当の位置とオドメトリがずれていきます。シミュレーション用の LiDAR は本当の位置から見た物を出します。
 - `/sim/teleport` でロボットを置き直します(シミュレーターの「ロボットを置く」)。TF の `map → odom` もこのノードが出します。
-- フィールドのファイルの `field: start_poses:` を、シミュレーターのスタート位置のボタンにします。`./sim.sh` の代わりに `ros2 launch swerve_drive swerve.launch.py sim:=true console:=true start:=red` とすると、最初から赤の位置に置きます。
+- フィールドのファイルの `field: start_poses:` を、シミュレーターのスタート位置のボタンにします。シミュレーターは、**最初から赤のスタート位置**に置きます(赤がなければ (0, 0))。ほかの位置から始めるときは `ros2 launch swerve_drive swerve.launch.py sim:=true console:=true start:=blue` のようにします。
 
 ```yaml
 field:

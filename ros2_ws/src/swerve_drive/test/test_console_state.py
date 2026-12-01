@@ -299,3 +299,11 @@ def test_tuning_helpers():
     assert '#define APP_KP 0.02f' in text
     assert '#define APP_SWERVE_ANGLE_KP 8.0f' in text      # 8f は C では書けない
     assert 'ANGLE_KD' not in text                          # 読めなかった値は書かない
+
+
+def test_nav_error_text():
+    assert cs.nav_error_text(208).startswith('道が見つかりませんでした。ロボットの今の位置')
+    assert 'エラーの番号 208' in cs.nav_error_text(208)
+    assert cs.nav_error_text(205, 'Start occupied').endswith('Start occupied')
+    assert cs.nav_error_text(299).startswith('道が見つかりませんでした')      # 知らない番号
+    assert cs.nav_error_text(0) == '道が見つからないか、行き詰まりました'

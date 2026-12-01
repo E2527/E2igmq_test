@@ -6,6 +6,8 @@
     problems(start, points) … 経由地点の並びのうち、行けない点を (番号, 理由) で返す
         NEAR … 壁や障害物に近すぎて、ロボットが入れない
         CUT  … ロボットの今いる場所から、ロボットの大きさで通れるすき間がつながっていない
+        STUCK … ロボットの今いる場所が、障害物の中か、すぐそば(番号は -1)。どこにも行けない
+                (Nav2 は「道が見つからない」(エラーの番号 208)になる)
 
 Nav2 の経路計画も、壁をロボットの半径だけ太らせた地図(コストマップ)で道を探すので、ここで行けない点は
 Nav2 でも行けない(行けないまま送ると、近くで「着いた」になったり、行き詰まって止まったりする)。
@@ -15,7 +17,7 @@ LiDAR で見つけた、地図にない物(相手のロボットなど)は入っ
 from collections import deque
 import math
 
-NEAR, CUT = 'near', 'cut'
+NEAR, CUT, STUCK = 'near', 'cut', 'stuck'
 
 
 class ReachMap:
@@ -90,10 +92,16 @@ class ReachMap:
         return best
 
     def problems(self, start, points):
-        """行けない点の (番号(0 から), NEAR / CUT) の並び。start はロボットの今の位置 (x, y)."""
+        """
+        行けない点の (番号(0 から), NEAR / CUT) の並び。start はロボットの今の位置 (x, y).
+
+        ロボットの今の位置から動き出せなければ、先頭に (-1, STUCK) が入る。
+        """
         out = []
         # ロボットは壁のそばにいることもあるので、今の位置は少し広めに探す
         home = self.region(start[0], start[1], snap_m=self.radius)
+        if not home:
+            out.append((-1, STUCK))
         for i, (x, y, *_rest) in enumerate(points):
             if self.grid.clearance(x, y, self.radius) < self.radius:
                 out.append((i, NEAR))
