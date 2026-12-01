@@ -6,6 +6,8 @@
     load_document / dump_document … フィールドのファイルを、エディタで扱う形(辞書)で読み書きする
     Calibration                    … 下に敷く画像(フィールドの図)の、画素 ↔ フィールドの座標 [m]
     grid_to_shapes                 … 画像の黒いところ(マス目の True)を、box / polygon にする
+    get_start / set_start          … 赤・青のスタート位置(field の start_poses)
+    mirror_start / start_problem   … 反対のチームの位置にする / 置けない場所かを調べる
 """
 
 from collections import deque
@@ -19,7 +21,9 @@ from . import field as fm
 
 # エディタで書き出す field の項目(この順番で書く)
 FIELD_KEYS = ('name', 'resolution', 'x_range', 'y_range', 'border', 'lidar_height',
-              'robot_height', 'step_height', 'background')
+              'robot_height', 'step_height', 'background', 'start_poses', 'match')
+TEAMS = ('red', 'blue')
+TEAM_TEXT = {'red': '赤', 'blue': '青'}
 SHAPE_KEYS = ('type', 'name', 'x', 'y', 'size_x', 'size_y', 'yaw_deg', 'radius', 'points',
               'height', 'z_min', 'z_max', 'passable')
 
@@ -130,6 +134,86 @@ def _flow(value):
     if plain and not any(c in text for c in ':#{}[],&*!|>\'"%@`'):
         return text
     return json.dumps(text, ensure_ascii=False)
+
+
+# ---------------------------------------------------------------- スタート位置
+
+def get_start(info, team):
+    """スタート位置 (x, y, 向き [度])。書いていなければ None."""
+    value = (info.get('start_poses') or {}).get(team)
+    if not isinstance(value, dict):
+        return None
+    try:
+        return (float(value.get('x', 0.0)), float(value.get('y', 0.0)),
+                float(value.get('yaw_deg', 0.0)))
+    except (TypeError, ValueError):
+        return None
+
+
+def set_start(info, team, pose):
+    """スタート位置を書く(pose が None なら消す)。ほかの名前のスタート位置は残す."""
+    poses = dict(info.get('start_poses') or {})
+    if pose is None:
+        poses.pop(team, None)
+    else:
+        x, y, yaw = pose
+        yaw = (yaw + 180.0) % 360.0 - 180.0                 # -180〜180 度にそろえる
+        poses[team] = {'x': round(x, 4), 'y': round(y, 4), 'yaw_deg': round(yaw, 1)}
+    if poses:
+        info['start_poses'] = poses
+    else:
+        info.pop('start_poses', None)
+
+
+def get_match(info):
+    """(試合の時間 [s], 反転の軸 'y' / 'x' / '')."""
+    match = info.get('match') or {}
+    try:
+        duration = float(match.get('duration_s', 180.0))
+    except (AttributeError, TypeError, ValueError):
+        duration = 180.0
+    mirror = str(match.get('mirror', '') or '') if isinstance(match, dict) else ''
+    return duration, (mirror if mirror in ('x', 'y') else '')
+
+
+def set_match(info, duration, mirror):
+    match = dict(info.get('match') or {})
+    match['duration_s'] = round(float(duration), 1)
+    match['mirror'] = mirror
+    info['match'] = match
+
+
+def mirror_start(pose, axis):
+    """反対のチームのスタート位置(axis が 'y' なら y を反転、'x' なら x を反転)."""
+    x, y, yaw = pose
+    if axis == 'y':
+        return (x, -y, -yaw)
+    if axis == 'x':
+        return (-x, y, 180.0 - yaw)
+    return pose
+
+
+def start_problem(info, shapes, pose):
+    """スタート位置がおかしければ、その理由(フィールドの外、通れない図形の中)。なければ ''."""
+    x, y, _ = pose
+    (x0, x1), (y0, y1) = info['x_range'], info['y_range']
+    if not (x0 <= x <= x1 and y0 <= y <= y1):
+        return 'フィールドの外です'
+    try:
+        field = fm.parse_field({'field': {k: v for k, v in info.items() if k != 'background'},
+                                'shapes': shapes})
+    except fm.FieldError:
+        return ''
+    for shape in field.shapes:
+        if not field.blocks(shape, fm.NAV):
+            continue
+        if shape.kind == 'circle':
+            inside = math.hypot(x - shape.center[0], y - shape.center[1]) <= shape.radius
+        else:
+            inside = fm._inside(list(shape.points), x, y)
+        if inside:
+            return f'通れない図形「{shape.name}」の中です' if shape.name else '通れない図形の中です'
+    return ''
 
 
 # ---------------------------------------------------------------- 画像の位置合わせ
