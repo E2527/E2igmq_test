@@ -261,6 +261,7 @@ class TrailView(_View):
         self.robot_radius = None    # 自動操縦のロボットの半径 [m](ロボットとゴールのまわりに点線の円)
         self.waypoints = []         # 並べたが、まだ送っていない経由地点 [(x, y, 向き)](最後がゴール)
         self.route_preview = []     # 読み込んだ自動の手順の「走る」の点 [[(x, y, 向き)]]
+        self.waypoint_problems = set()  # ロボットの大きさで行けない経由地点の番号(赤で出す)
         self.pick_start = None      # ドラッグを始めた地図の座標
         self.pick_now = None
         self.view = None            # 最後に描いたときの (mid_x, mid_y, scale)。クリックの位置を直すのに使う
@@ -482,7 +483,13 @@ class TrailView(_View):
                     th.draw_arrow(p, here_point, point(wx + 0.35 * math.cos(wyaw),
                                                        wy + 0.35 * math.sin(wyaw)),
                                   th.WARN, 2.4, head=10)
-                self.draw_point(p, here_point, i + 1, th.WARN)
+                bad = i in self.waypoint_problems
+                if bad:                                 # 行けない点: 赤い ×
+                    p.setPen(th.pen(th.BAD, 2.4))
+                    for dx, dy in ((1, 1), (1, -1)):
+                        p.drawLine(QPointF(here_point.x() - 13 * dx, here_point.y() - 13 * dy),
+                                   QPointF(here_point.x() + 13 * dx, here_point.y() + 13 * dy))
+                self.draw_point(p, here_point, i + 1, th.BAD if bad else th.WARN)
 
         # シミュレーションの本当の位置(灰色の三角。オドメトリとずれると離れて見える)
         if snap.truth is not None:
