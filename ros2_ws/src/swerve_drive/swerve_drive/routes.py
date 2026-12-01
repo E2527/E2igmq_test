@@ -7,6 +7,7 @@
       name: 1 本目
       team: red            # どちらのチームのつもりで作ったか。もう片方で走るときは左右反転する
       turn: moving         # 向きを変える: moving(走りながら)/ arrival(着いてから)
+      waypoints: pass      # 経由地点: pass(近くを通ったら止まらずに次へ)/ stop(止まってから次へ)
     steps:
       - {type: go, points: [[-2.0, -1.5, 0], [-1.0, -0.5, 90]]}   # 経由地点 [x, y, 向き(度)]。最後がゴール
       - {type: wait, seconds: 1.5}                                # 待つ
@@ -39,6 +40,7 @@ class Route:
     team: str = 'red'
     turn: str = 'moving'
     steps: list = field(default_factory=list)   # [{'type': GO, 'points': [(x, y, 向き rad)]} など]
+    waypoints: str = 'pass'     # 経由地点の通り方: pass / stop
 
 
 # ---- 読み書き ----
@@ -72,7 +74,11 @@ def load_route(text):
     team = str(info.get('team', 'red'))
     if team not in TEAMS:
         raise RouteError(f'team は red か blue です({team})')
-    return Route(str(info.get('name', '手順')), team, str(info.get('turn', 'moving')), steps)
+    waypoints = str(info.get('waypoints', 'pass'))
+    if waypoints not in ('pass', 'stop'):
+        raise RouteError(f'waypoints は pass か stop です({waypoints})')
+    return Route(str(info.get('name', '手順')), team, str(info.get('turn', 'moving')), steps,
+                 waypoints)
 
 
 def dump_route(route):
@@ -89,7 +95,8 @@ def dump_route(route):
     header = ('# 自動の手順(ロボットコンソールの「自動操縦」タブで保存)。\n'
               '# points は [x, y, 向き(度)]。最後の点がゴール。team と違うチームで走るときは左右反転する\n')
     return header + yaml.safe_dump({'route': {'name': route.name, 'team': route.team,
-                                              'turn': route.turn}, 'steps': steps},
+                                              'turn': route.turn, 'waypoints': route.waypoints},
+                                    'steps': steps},
                                    allow_unicode=True, sort_keys=False, default_flow_style=None)
 
 

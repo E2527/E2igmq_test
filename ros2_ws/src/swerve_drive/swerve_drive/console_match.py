@@ -225,6 +225,7 @@ class RouteGroup(QGroupBox):
         name = self.name_box.text().strip() or self.route.name
         self.route.name = name
         self.route.turn = self.console.current_turn()
+        self.route.waypoints = self.console.current_waypoints()
         path = rt.route_path(name)
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -249,6 +250,7 @@ class RouteGroup(QGroupBox):
             return
         self.name_box.setText(name)
         self.console.set_turn(self.route.turn)
+        self.console.set_waypoints(self.route.waypoints)
         self.status.setText(f'「{name}」を読み込みました')
         self.show_route()
 
@@ -274,7 +276,8 @@ class RouteGroup(QGroupBox):
             return
         for action, value in self.runner.update(now, snap.nav_phase):
             if action == 'go':
-                self.console.node.send_route(value, self.route.turn)
+                self.console.node.send_route(value, self.route.turn,
+                                             self.route.waypoints == 'stop')
             elif action == 'signal':
                 self.console.node.publish_signal(value)
             elif action == 'done':

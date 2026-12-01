@@ -4,7 +4,7 @@
 git に入れて、チームで同じ手順を使います。
 
 ```yaml
-route: {name: 1 本目, team: red, turn: moving}   # team: どちらのチームのつもりで作ったか / turn: moving か arrival
+route: {name: 1 本目, team: red, turn: moving, waypoints: pass}   # team: 作ったチーム / turn: moving か arrival / waypoints: pass か stop
 steps:
   - {type: go, points: [[-2.0, -1.5, 0], [-1.0, -0.5, 90]]}   # 走る: 経由地点 [x, y, 向き(度)]。最後がゴール
   - {type: wait, seconds: 1.5}                                # 待つ [秒]

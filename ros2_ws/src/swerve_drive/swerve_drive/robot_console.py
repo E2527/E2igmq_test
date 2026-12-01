@@ -46,7 +46,7 @@ import traceback
 from action_msgs.msg import GoalStatus
 from diagnostic_msgs.msg import DiagnosticArray
 from geometry_msgs.msg import PoseWithCovarianceStamped, Twist
-from nav2_msgs.action import NavigateThroughPoses, NavigateToPose
+from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import OccupancyGrid, Odometry, Path
 from PyQt5.QtCore import QEvent, Qt, QTimer
 from PyQt5.QtWidgets import (QAction, QApplication, QButtonGroup, QComboBox, QGroupBox,
@@ -157,12 +157,15 @@ class ConsoleNode(Node):
         self.create_timer(1.0, self.discover_stm)
         # 自動操縦(Nav2)。起動していなければ、ゴールを送れないだけ
         self.nav_client = ActionClient(self, NavigateToPose, 'navigate_to_pose')
-        self.through_client = ActionClient(self, NavigateThroughPoses, 'navigate_through_poses')
         self.robot_radius = nav_robot_radius()  # ゴールが障害物に近すぎないかを見るのに使う
         self.goal_handle = None
         self.goal_serial = 0            # 送ったゴールの番号(古いゴールの知らせを見分ける)
         self.dropped_serial = None      # 受け付けの返事を待っている間にやめたゴールの番号
-        self.next_stages = []           # 今のゴールに着いたあとに送るゴール(着いてから回るとき)
+        self.next_stages = []           # 今のゴールのあとに送るゴール(経由地点の続き、着いてから回る)
+        self.current_stage = None       # 今送っているゴール (部品, (x, y, 向き), 通り方)
+        self.points_left = None         # まだ通っていない点の数
+        self.nav_lock = threading.RLock()   # ゴールの切り替え(画面と ROS の両方のスレッドから)
+        self.create_timer(0.1, self.check_pass)     # 経由地点を通ったか(10 回/秒)
         # Nav2 の、道に沿って走る部品を選ぶ(標準のビヘイビアツリーの ControllerSelector が読む)
         self.controller_pub = self.create_publisher(String, 'controller_selector', MAP_QOS)
         self.create_subscription(Path, 'plan', self.on_plan, 10)
@@ -412,8 +415,7 @@ class ConsoleNode(Node):
 
     def check_route(self, points, snap):
         """経由地点の並びを送れるか。送れなければ理由を返す."""
-        client = self.nav_client if len(points) == 1 else self.through_client
-        if not client.server_is_ready():
+        if not self.nav_client.server_is_ready():
             return '自動操縦(Nav2)が起動していません'
         if snap.stopped:
             return '停止中です。「再開」を押してから送ってください'
@@ -426,11 +428,12 @@ class ConsoleNode(Node):
                         f'{self.robot_radius * 100:.0f} cm より離して置いてください(地図の点線の円)')
         return None
 
-    def send_route(self, points, turn=cs.TURN_WHILE_MOVING):
+    def send_route(self, points, turn=cs.TURN_WHILE_MOVING, stop_each=False):
         """
         経由地点の並び [(x, y, 向き)](最後がゴール)を Nav2 に送る。走っている途中なら、新しい道に変わる.
 
-        turn … 向きをいつ変えるか(cs.TURN_WHILE_MOVING / cs.TURN_ON_ARRIVAL)。送れたら True
+        turn … 向きをいつ変えるか(cs.TURN_WHILE_MOVING / cs.TURN_ON_ARRIVAL)。
+        stop_each … True なら経由地点ごとに止まる(False なら、近くを通ったら止まらずに次へ)。送れたら True
         """
         if not points:
             return False
@@ -443,30 +446,52 @@ class ConsoleNode(Node):
                 self.state.set_nav(cs.NAV_FAILED, problem)
             return False
         self.state.set_nav(cs.NAV_SENDING, cs.TURN_TEXT.get(turn, ''), goal=list(points))
-        stages = cs.goal_stages(turn, points, snap.map_pose[2])
-        self.send_stage(stages[0], stages[1:])
+        stages = cs.goal_stages(turn, points, snap.map_pose[2], stop_each)
+        with self.nav_lock:
+            self.send_stage(stages[0], stages[1:])
         return True
+
+    @staticmethod
+    def count_points(stages):
+        """ゴールの並びの、場所の数(その場で回るだけのものは数えない)."""
+        count, last = 0, None
+        for _controller, (x, y, _yaw), _how in stages:
+            if last is None or math.hypot(x - last[0], y - last[1]) > 1e-6:
+                count += 1
+            last = (x, y)
+        return count
 
     def send_stage(self, stage, rest):
         """
-        ゴールを送る(点が 1 つなら navigate_to_pose、2 つ以上なら navigate_through_poses).
+        ゴールを 1 つ navigate_to_pose で送る(nav_lock を持って呼ぶ).
 
-        rest は、着いたあとに続けて送るもの(着いてから回るとき)。
+        rest は、このあとに続けて送るもの(経由地点の続き、着いてから回る)。
+        経由地点(通り方が PASS)は、check_pass が近くを通ったのを見て次へ進める。
         """
-        controller, poses = stage
+        controller, pose, _how = stage
         self.controller_pub.publish(String(data=controller))
-        if len(poses) == 1:
-            client, goal = self.nav_client, NavigateToPose.Goal()
-            goal.pose = self.pose_stamped(*poses[0])
-        else:
-            client, goal = self.through_client, NavigateThroughPoses.Goal()
-            goal.poses = [self.pose_stamped(*p) for p in poses]
+        goal = NavigateToPose.Goal()
+        goal.pose = self.pose_stamped(*pose)
         self.goal_serial += 1
         serial = self.goal_serial
+        self.current_stage = stage
         self.next_stages = list(rest)
-        future = client.send_goal_async(
+        self.points_left = self.count_points([stage] + list(rest))
+        self.goal_handle = None         # 前のゴールは、新しいゴールで Nav2 が自動でやめる
+        future = self.nav_client.send_goal_async(
             goal, feedback_callback=lambda fb, n=serial: self.on_feedback(n, fb))
         future.add_done_callback(lambda f, n=serial: self.on_goal_response(n, f))
+
+    def check_pass(self):
+        """経由地点の PASS_RADIUS 以内まで来たら、止まらずに次の点を送る(10 回/秒)."""
+        with self.nav_lock:
+            stage = self.current_stage
+            if stage is None or stage[2] != cs.PASS or not self.next_stages \
+                    or self.goal_handle is None:
+                return
+            x, y, _yaw = self.state.snapshot(time.monotonic(), with_history=False).map_pose
+            if math.hypot(x - stage[1][0], y - stage[1][1]) <= cs.PASS_RADIUS:
+                self.send_stage(self.next_stages[0], self.next_stages[1:])
 
     def on_goal_response(self, serial, future):
         handle = future.result()
@@ -485,21 +510,31 @@ class ConsoleNode(Node):
     def on_feedback(self, serial, feedback):
         if serial == self.goal_serial:
             fb = feedback.feedback
-            self.state.on_nav_feedback(fb.distance_remaining,
-                                       getattr(fb, 'number_of_poses_remaining', None),
+            self.state.on_nav_feedback(fb.distance_remaining, self.points_left,
                                        getattr(fb, 'number_of_recoveries', None))
 
     def on_result(self, serial, future):
-        if serial != self.goal_serial:
-            return
-        self.goal_handle = None
-        response = future.result()
-        status = response.status if response is not None else GoalStatus.STATUS_UNKNOWN
-        if status == GoalStatus.STATUS_SUCCEEDED and self.next_stages:
-            # 着いてから回る: 位置に着いたので、その場でゴールの向きに回る
-            self.state.set_nav(cs.NAV_SENDING, '着きました。その場で向きを変えています')
-            self.send_stage(self.next_stages[0], self.next_stages[1:])
-        elif status == GoalStatus.STATUS_SUCCEEDED:
+        with self.nav_lock:
+            if serial != self.goal_serial:
+                return
+            self.goal_handle = None
+            response = future.result()
+            status = response.status if response is not None else GoalStatus.STATUS_UNKNOWN
+            if status == GoalStatus.STATUS_SUCCEEDED and self.next_stages:
+                # 経由地点に着いた / 位置に着いたので、その場でゴールの向きに回る
+                here, then = self.current_stage[1], self.next_stages[0][1]
+                turning = math.hypot(here[0] - then[0], here[1] - then[1]) < 1e-6
+                self.state.set_nav(cs.NAV_SENDING, '着きました。その場で向きを変えています'
+                                   if turning else '経由地点に着きました。次へ向かいます')
+                self.send_stage(self.next_stages[0], self.next_stages[1:])
+                return
+            self.current_stage = None
+            self.next_stages = []
+        self.finish(status, response)
+
+    def finish(self, status, response):
+        """自動操縦が終わった(着いた / やめた / 行けなかった)."""
+        if status == GoalStatus.STATUS_SUCCEEDED:
             self.state.set_nav(cs.NAV_SUCCEEDED)
         elif status == GoalStatus.STATUS_CANCELED:
             self.state.set_nav(cs.NAV_CANCELED)
@@ -511,8 +546,10 @@ class ConsoleNode(Node):
 
     def cancel_goal(self):
         """自動操縦をやめる(走っていなければ何もしない)."""
-        handle = self.goal_handle
-        self.next_stages = []
+        with self.nav_lock:
+            handle = self.goal_handle
+            self.next_stages = []
+            self.current_stage = None
         if handle is None:
             if self.state.snapshot(time.monotonic(), with_history=False).navigating:
                 self.dropped_serial = self.goal_serial  # 返事を待っている途中のゴールは捨てる
@@ -671,6 +708,20 @@ class ConsoleWindow(QMainWindow):
         turn_row.addStretch(1)
         self.turn_buttons[cs.TURN_WHILE_MOVING].setChecked(True)
         goal_layout.addLayout(turn_row)
+        # 経由地点の通り方(必ず近くを通る。止まらずに通り過ぎるか、止まってから次へか)
+        pass_row = QHBoxLayout()
+        pass_row.addWidget(QLabel('経由地点:'))
+        self.pass_group = QButtonGroup(self)
+        self.pass_buttons = {}
+        for mode in (cs.WAYPOINTS_PASS, cs.WAYPOINTS_STOP):
+            button = QRadioButton(cs.WAYPOINTS_TEXT[mode])
+            button.setFocusPolicy(Qt.NoFocus)
+            self.pass_group.addButton(button)
+            self.pass_buttons[mode] = button
+            pass_row.addWidget(button)
+        pass_row.addStretch(1)
+        self.pass_buttons[cs.WAYPOINTS_PASS].setChecked(True)
+        goal_layout.addLayout(pass_row)
         cancel = QPushButton('自動操縦をやめる')
         cancel.setFocusPolicy(Qt.NoFocus)
         cancel.clicked.connect(self.node.cancel_goal)
@@ -722,6 +773,14 @@ class ConsoleWindow(QMainWindow):
         if mode in self.turn_buttons:
             self.turn_buttons[mode].setChecked(True)
 
+    def current_waypoints(self):
+        """経由地点の通り方(cs.WAYPOINTS_PASS / cs.WAYPOINTS_STOP)."""
+        return next(m for m, b in self.pass_buttons.items() if b.isChecked())
+
+    def set_waypoints(self, mode):
+        if mode in self.pass_buttons:
+            self.pass_buttons[mode].setChecked(True)
+
     def go_to_start(self):
         """選んでいるチームのスタート位置に合わせる(実機: AMCL に教える。シミュレーターは置き直す)."""
         pose = self.team_start_pose()
@@ -771,7 +830,8 @@ class ConsoleWindow(QMainWindow):
         if not self.waypoints:
             return
         turn = self.current_turn()
-        if self.node.send_route(list(self.waypoints), turn):
+        stop_each = self.current_waypoints() == cs.WAYPOINTS_STOP
+        if self.node.send_route(list(self.waypoints), turn, stop_each):
             self.waypoints = []         # 送ったら、次の道を並べられるように空にする
             self.update_points()
         self.setFocus()

@@ -19,7 +19,10 @@ def test_load_dump_roundtrip():
     assert route.name == '1 本目' and route.team == 'red' and route.turn == 'arrival'
     assert [s['type'] for s in route.steps] == [rt.GO, rt.WAIT, rt.SIGNAL, rt.GO]
     assert route.steps[0]['points'][1] == pytest.approx((-1.0, -0.5, math.pi / 2))
+    assert route.waypoints == 'pass'                    # 書いていなければ、止まらずに通る
+    route.waypoints = 'stop'
     again = rt.load_route(rt.dump_route(route))
+    assert again.waypoints == 'stop'
     assert again.steps[1] == {'type': rt.WAIT, 'seconds': 1.5}
     assert again.steps[0]['points'][1] == pytest.approx(route.steps[0]['points'][1])
     assert '走る: 2 か所' in rt.step_text(route.steps[0])
@@ -30,6 +33,7 @@ def test_load_dump_roundtrip():
     'steps: [{type: go, points: []}]',
     'steps: [{type: wait, seconds: -1}]',
     'route: {team: green}',
+    'route: {waypoints: fly}',
 ])
 def test_bad_routes(text):
     with pytest.raises(rt.RouteError):
