@@ -69,7 +69,7 @@ source install/setup.bash
 
 ### 1. 実機なしで試す(PC)
 
-ホストで `./sim.sh`(オムニなら `./sim.sh omni`)を実行すると、ビルドから下の起動までを 1 回でやります(コンテナの中なら `~/ros2_ws` で同じ `./sim.sh`)。**3 輪**は `./sim.sh 3`(モジュール 3 個を 120° おき。並びは `config/swerve_3.yaml`)、オムニの 3 輪は `./sim.sh omni 3`(`omni_drive/config/omni_3.yaml`)です。実機でも `layout:=3` を付けると、この並びで起動します。1 つずつ起動するときは次のとおりです。
+ホストで `./sim.sh`(オムニなら `./sim.sh omni`)を実行すると、ビルドから下の起動までを 1 回でやります(コンテナの中なら `~/ros2_ws` で同じ `./sim.sh`)。1 つずつ起動するときは次のとおりです。
 
 ```bash
 ros2 launch swerve_drive swerve.launch.py sim:=true console:=true

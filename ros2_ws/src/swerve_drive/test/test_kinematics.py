@@ -117,23 +117,3 @@ def test_any_number_of_modules(modules):
         assert len(cmds) == len(modules)
         result = kin.forward([c.angle for c in cmds], [c.wheel_speed for c in cmds])
         assert all(approx(a, b) for a, b in zip(result, twist))
-
-
-def test_three_module_config_file_drives():
-    """config/swerve_3.yaml(./sim.sh 3)の並びで、前・横・回転が計算できる."""
-    import os
-    import yaml
-    path = os.path.join(os.path.dirname(__file__), '..', 'config', 'swerve_3.yaml')
-    with open(path, encoding='utf-8') as f:
-        p = yaml.safe_load(f)['swerve_drive']['ros__parameters']
-    assert len(p['module_names']) == len(p['device_ids']) == len(p['module_x']) == \
-        len(p['module_y']) == 3
-    modules = [Module(n, x, y) for n, x, y in zip(p['module_names'], p['module_x'],
-                                                  p['module_y'])]
-    radii = [math.hypot(m.x, m.y) for m in modules]
-    assert max(radii) - min(radii) < 1e-3                  # 中心から同じ距離(120° おき)
-    kin = SwerveKinematics(modules, wheel_radius=R, max_wheel_speed=100.0)
-    for twist in ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)):
-        cmds = kin.inverse(*twist, [0.0] * 3)
-        result = kin.forward([c.angle for c in cmds], [c.wheel_speed for c in cmds])
-        assert all(approx(a, b) for a, b in zip(result, twist))

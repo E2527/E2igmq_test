@@ -7,8 +7,6 @@
     ros2 launch swerve_drive swerve.launch.py sim:=true firmware:=true console:=true
     # ゲームパッドでも操縦する / rviz2 も開く
     ros2 launch swerve_drive swerve.launch.py sim:=true console:=true joy:=true rviz:=true
-    # 3 輪(モジュール 3 個。config/swerve_3.yaml)
-    ros2 launch swerve_drive swerve.launch.py sim:=true console:=true layout:=3
 
     # 実機(stm_bridge で STM32 × 4 とつなぐ)。PC から Wi-Fi で操縦するときは joy なしで起動し、
     # PC で teleop.launch.py を起動する
@@ -27,8 +25,6 @@
     nav           … true: 自動操縦(Nav2。robot_nav)も起動する(今はシミュレーション用。./sim.sh nav)
     amcl          … true: AMCL で、LiDAR と地図を重ねて自分の位置を直す(robot_nav。今はシミュレーション用)。
                     false: シミュレーションでは、置き直した位置からオドメトリのまま(ずれは直らない)
-    layout        … モジュールの並びを変える(config/swerve_<layout>.yaml。3 なら 3 輪)。
-                    空なら config/swerve.yaml のまま(4 輪)
     can_interface … stm_bridge の通信の線(can0 / serial:/dev/ttyACM0)。
                     指定しなければ環境変数 STM_INTERFACE、それもなければ bridge.yaml の値
 
@@ -46,31 +42,23 @@ from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
-from swerve_drive.robot_config import layout_params, override_params, param_from_files
+from swerve_drive.robot_config import override_params
+import yaml
 
 # drive_common.launch.py にそのまま渡す引数
 COMMON_ARGS = ('sim', 'console', 'joy', 'field', 'lidar', 'start', 'nav', 'amcl')
 
 
-def _drive(context):
+def _modules(context):
     """
-    足回りの計算のノードと、STM32 の側(sim なら fake_modules か firmware_modules、実機なら stm_bridge).
+    STM32 の側: sim なら fake_modules か firmware_modules、実機なら stm_bridge.
 
-    STM32 の ID は swerve.yaml(layout があればそのファイル)の device_ids を使う(1 か所だけ書けばよい)。
+    どちらも ID は swerve.yaml の device_ids を使う(1 か所だけ書けばよい)。
     """
     share = get_package_share_directory('swerve_drive')
     config = os.path.join(share, 'config', 'swerve.yaml')
-    # 並び(3 輪など)は、保存した設定のあとに置く(モジュールの数がそろうように)
-    files = [config, *override_params('swerve_drive'),
-             *layout_params(share, 'swerve', LaunchConfiguration('layout').perform(context))]
-    ids = param_from_files(files, 'swerve_drive', 'device_ids')
-    # 足回りの計算(/cmd_vel → 各モジュール、各モジュール → /odom)
-    nodes = [Node(package='swerve_drive', executable='swerve_node', name='swerve_drive',
-                  parameters=files, output='screen')]
-    return nodes + _modules(context, config, ids)
-
-
-def _modules(context, config, ids):
+    with open(config, encoding='utf-8') as f:
+        ids = yaml.safe_load(f)['swerve_drive']['ros__parameters']['device_ids']
     if IfCondition(LaunchConfiguration('sim')).evaluate(context):
         use_firmware = IfCondition(LaunchConfiguration('firmware')).evaluate(context)
         name = 'firmware_modules' if use_firmware else 'fake_modules'
@@ -89,6 +77,7 @@ def _modules(context, config, ids):
 
 def generate_launch_description():
     share = get_package_share_directory('swerve_drive')
+    swerve_config = os.path.join(share, 'config', 'swerve.yaml')
     rviz = LaunchConfiguration('rviz')
 
     return LaunchDescription([
@@ -102,13 +91,16 @@ def generate_launch_description():
         DeclareLaunchArgument('start', default_value=''),
         DeclareLaunchArgument('nav', default_value='false'),
         DeclareLaunchArgument('amcl', default_value='false'),
-        DeclareLaunchArgument('layout', default_value=''),
 
         DeclareLaunchArgument(
             'can_interface', default_value=EnvironmentVariable('STM_INTERFACE', default_value='')),
 
-        # 足回りの計算 + 実機のふり / 実機とつなぐ
-        OpaqueFunction(function=_drive),
+        # 足回りの計算(/cmd_vel → 各モジュール、各モジュール → /odom)
+        Node(package='swerve_drive', executable='swerve_node', name='swerve_drive',
+             parameters=[swerve_config, *override_params('swerve_drive')], output='screen'),
+
+        # 実機のふり / 実機とつなぐ
+        OpaqueFunction(function=_modules),
 
         # 共通の部分: シミュレーションの世界(sim)、指令のまとめ役(cmd_vel_mux)、
         # 自動操縦(nav)、操縦と表示(teleop.launch.py)

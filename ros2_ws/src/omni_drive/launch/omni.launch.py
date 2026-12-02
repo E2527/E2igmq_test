@@ -5,8 +5,6 @@
     ros2 launch omni_drive omni.launch.py sim:=true console:=true
     # STM32 のファームウェア(速度の PID)まで含めて試す
     ros2 launch omni_drive omni.launch.py sim:=true firmware:=true console:=true
-    # 3 輪(120° おき。config/omni_3.yaml)
-    ros2 launch omni_drive omni.launch.py sim:=true console:=true layout:=3
 
     # 実機(stm_bridge で STM32 とつなぐ。STM32 はモーター 2 個の速度制御の通常版)
     ros2 launch omni_drive omni.launch.py can_interface:=serial:/dev/ttyACM0
@@ -23,8 +21,6 @@
     lidar         … true(sim のとき): シミュレーション用の LiDAR で /scan を出す
     nav           … true: 自動操縦(Nav2。robot_nav)も起動する(今はシミュレーション用。./sim.sh omni nav)
     amcl          … true: AMCL で、LiDAR と地図を重ねて自分の位置を直す(robot_nav)
-    layout        … ホイールの並びを変える(config/omni_<layout>.yaml。3 なら 3 輪)。
-                    空なら config/omni.yaml のまま(4 輪の X 型)
     can_interface … stm_bridge の通信の線(can0 / serial:/dev/ttyACM0)。
                     指定しなければ環境変数 STM_INTERFACE、それもなければ bridge.yaml の値
 
@@ -41,31 +37,24 @@ from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
-from swerve_drive.robot_config import layout_params, override_params, param_from_files
+from swerve_drive.robot_config import override_params
+import yaml
 
 # drive_common.launch.py にそのまま渡す引数
 COMMON_ARGS = ('sim', 'console', 'joy', 'field', 'lidar', 'start', 'nav', 'amcl')
 
 
-def _drive(context):
+def _boards(context):
     """
-    足回りの計算のノードと、STM32 の側(sim なら fake_wheels か firmware_wheels、実機なら stm_bridge).
+    STM32 の側: sim なら fake_wheels(firmware:=true なら firmware_wheels)、実機なら stm_bridge.
 
-    STM32 の ID は omni.yaml(layout があればそのファイル)の device_ids に出てくる基板の ID を使う。
+    どちらも ID は omni.yaml の device_ids に出てくる基板の ID を使う(1 か所だけ書けばよい)。
     """
     share = get_package_share_directory('omni_drive')
     config = os.path.join(share, 'config', 'omni.yaml')
-    # 並び(3 輪など)は、保存した設定のあとに置く(ホイールの数がそろうように)
-    files = [config, *override_params('omni_drive'),
-             *layout_params(share, 'omni', LaunchConfiguration('layout').perform(context))]
-    boards = sorted(set(param_from_files(files, 'omni_drive', 'device_ids')))
-    # 足回りの計算(/cmd_vel → 各ホイール、各ホイール → /odom)
-    nodes = [Node(package='omni_drive', executable='omni_node', name='omni_drive',
-                  parameters=files, output='screen')]
-    return nodes + _boards(context, config, boards)
-
-
-def _boards(context, config, boards):
+    with open(config, encoding='utf-8') as f:
+        ids = yaml.safe_load(f)['omni_drive']['ros__parameters']['device_ids']
+    boards = sorted(set(ids))
     if IfCondition(LaunchConfiguration('sim')).evaluate(context):
         use_firmware = IfCondition(LaunchConfiguration('firmware')).evaluate(context)
         name = 'firmware_wheels' if use_firmware else 'fake_wheels'
@@ -84,6 +73,7 @@ def _boards(context, config, boards):
 
 def generate_launch_description():
     share = get_package_share_directory('omni_drive')
+    config = os.path.join(share, 'config', 'omni.yaml')
 
     return LaunchDescription([
         DeclareLaunchArgument('sim', default_value='false'),
@@ -96,13 +86,16 @@ def generate_launch_description():
         DeclareLaunchArgument('start', default_value=''),
         DeclareLaunchArgument('nav', default_value='false'),
         DeclareLaunchArgument('amcl', default_value='false'),
-        DeclareLaunchArgument('layout', default_value=''),
 
         DeclareLaunchArgument(
             'can_interface', default_value=EnvironmentVariable('STM_INTERFACE', default_value='')),
 
-        # 足回りの計算 + 実機のふり / 実機とつなぐ
-        OpaqueFunction(function=_drive),
+        # 足回りの計算(/cmd_vel → 各ホイール、各ホイール → /odom)
+        Node(package='omni_drive', executable='omni_node', name='omni_drive',
+             parameters=[config, *override_params('omni_drive')], output='screen'),
+
+        # 実機のふり / 実機とつなぐ
+        OpaqueFunction(function=_boards),
 
         # 共通の部分: シミュレーションの世界(sim)、指令のまとめ役(cmd_vel_mux)、
         # 自動操縦(nav)、操縦と表示(teleop.launch.py)

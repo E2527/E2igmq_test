@@ -75,17 +75,3 @@ def test_rejects_bad_layouts():
 def test_integrate_pose():
     x, y, yaw = integrate_pose(0.0, 0.0, math.pi / 2, 1.0, 0.0, 0.0, 1.0)
     assert approx((x, y, yaw), (0.0, 1.0, math.pi / 2))
-
-
-def test_three_wheel_config_file_matches_t3():
-    """config/omni_3.yaml(./sim.sh omni 3)が、上の T3 と同じ並びで、配線がかぶっていない."""
-    import os
-    import yaml
-    path = os.path.join(os.path.dirname(__file__), '..', 'config', 'omni_3.yaml')
-    with open(path, encoding='utf-8') as f:
-        p = yaml.safe_load(f)['omni_drive']['ros__parameters']
-    wheels = [Wheel(n, x, y, math.radians(d)) for n, x, y, d in
-              zip(p['wheel_names'], p['wheel_x'], p['wheel_y'], p['wheel_direction_deg'])]
-    assert [(w.x, w.y, w.direction) for w in wheels] == [(w.x, w.y, w.direction) for w in T3]
-    assert len(p['device_ids']) == len(p['channels']) == len(p['wheel_sign']) == 3
-    assert len(set(zip(p['device_ids'], p['channels']))) == 3   # 同じモーターに 2 輪つながない

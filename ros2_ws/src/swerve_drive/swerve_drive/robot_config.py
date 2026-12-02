@@ -198,35 +198,3 @@ def format_value(value):
     if isinstance(value, (list, tuple)):
         return '[' + ', '.join(format_value(v) for v in value) + ']'
     return str(value)
-
-
-# ---- 足回りの並び(3 輪など)----
-
-def layout_params(share, drive, layout):
-    """
-    足回りの並びを変える設定ファイル(パッケージの config/<drive>_<layout>.yaml)の [パス].
-
-    layout が空なら [](config/<drive>.yaml の並びのまま)。ファイルがなければ ValueError。
-    起動ファイルは、保存した設定(override_params)のあとに置く(並びの数がそろうように、こちらが勝つ)。
-    """
-    if not layout:
-        return []
-    path = os.path.join(share, 'config', f'{drive}_{layout}.yaml')
-    if not os.path.isfile(path):
-        names = sorted(n[len(drive) + 1:-5] for n in os.listdir(os.path.join(share, 'config'))
-                       if n.startswith(drive + '_') and n.endswith('.yaml'))
-        raise ValueError(f'layout:={layout} の設定ファイル {path} がありません'
-                         f'(使えるもの: {", ".join(names) or "なし"})')
-    return [path]
-
-
-def param_from_files(paths, node, name):
-    """ROS のパラメーターのファイルの並びから、node の name の値(あとのファイルが勝つ。なければ None)."""
-    value = None
-    for path in paths:
-        with open(path, encoding='utf-8') as f:
-            doc = yaml.safe_load(f) or {}
-        params = (doc.get(node) or {}).get('ros__parameters') or {}
-        if name in params:
-            value = params[name]
-    return value
