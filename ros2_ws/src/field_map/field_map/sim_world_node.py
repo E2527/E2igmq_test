@@ -31,13 +31,15 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import String
-from tf2_ros import StaticTransformBroadcaster
+from tf2_msgs.msg import TFMessage
 
 from . import field as fm
 from . import sim_truth as st
 
 LATCHED = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                      durability=DurabilityPolicy.TRANSIENT_LOCAL)
+# /tf_static と同じ QoS(後から起動したノードにも、最後に出した map → odom が届く)
+TF_STATIC_QOS = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
 
 def yaw_of(q):
@@ -61,7 +63,9 @@ class SimWorld(Node):
         self.initial_subs = 0       # /initialpose を受け取るノード(AMCL)の数
         self.initial_due = []       # /initialpose を出す時刻 [s]
 
-        self.tf = StaticTransformBroadcaster(self)
+        # map → odom は置き直すたびに変わるので、tf2_ros の StaticTransformBroadcaster は使わない
+        # (Jazzy のものは、同じ子の座標(odom)を 2 回目からは足さずに捨てるので、最初の値のままになる)
+        self.tf_pub = self.create_publisher(TFMessage, '/tf_static', TF_STATIC_QOS)
         self.truth_pub = self.create_publisher(PoseStamped, '/sim/truth', 10)
         self.poses_pub = self.create_publisher(String, '/sim/start_poses', LATCHED)
         self.create_subscription(Odometry, 'odom', self.on_odom, 20)
@@ -173,7 +177,7 @@ class SimWorld(Node):
         t.header.frame_id, t.child_frame_id = 'map', 'odom'
         t.transform.translation.x, t.transform.translation.y = x, y
         t.transform.rotation.z, t.transform.rotation.w = math.sin(yaw / 2), math.cos(yaw / 2)
-        self.tf.sendTransform(t)
+        self.tf_pub.publish(TFMessage(transforms=[t]))
 
     def publish_truth(self):
         truth = self.tracker.truth
