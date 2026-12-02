@@ -103,7 +103,7 @@ def generate_launch_description():
             PythonLaunchDescriptionSource(os.path.join(
                 get_package_share_directory('swerve_drive'), 'launch', 'drive_common.launch.py')),
             launch_arguments={name: LaunchConfiguration(name) for name in COMMON_ARGS}.items()),
-        Node(package='rviz2', executable='rviz2', name='rviz2',
+        Node(package='rviz2', executable='rviz2', name='rviz2', output='screen',
              arguments=['-d', os.path.join(share, 'config', 'omni.rviz')],
              condition=IfCondition(LaunchConfiguration('rviz'))),
     ])

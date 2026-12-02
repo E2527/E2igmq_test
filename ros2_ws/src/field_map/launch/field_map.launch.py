@@ -26,7 +26,7 @@ def generate_launch_description():
         DeclareLaunchArgument('rviz', default_value='true'),
         Node(package='field_map', executable='field_map_node', name='field_map',
              parameters=[{'field': LaunchConfiguration('field')}], output='screen'),
-        Node(package='rviz2', executable='rviz2', name='rviz2', output='log',
+        Node(package='rviz2', executable='rviz2', name='rviz2', output='screen',
              arguments=['-d', os.path.join(share, 'config', 'field_map.rviz')],
              condition=IfCondition(LaunchConfiguration('rviz'))),
     ])

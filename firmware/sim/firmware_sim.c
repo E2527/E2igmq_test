@@ -5,6 +5,7 @@
  *   ../stm32_can/speed_pid.c     … エンコーダから速度を求める計算と、速度の PID
  *   ../stm32_can/swerve_module.c … スワーブの向きの制御と差動ミキシング
  *   ../stm32_can/params.c / control_params.c … ゲインを通信で読み書きする(ロボットコンソールの「調整」タブ)
+ *   ../stm32_can/param_store.c … ゲインの保存(フラッシュの代わりにファイル。fw_store_open)
  *   ../motor_node_f303k8/Core/Inc/app_config.h … ゲイン・ギア比・エンコーダのカウント数
  * 1 ms ごとの処理の順番は、ファームウェアの app_swerve.c / app.c と motor.c に合わせてある。
  *
@@ -18,7 +19,9 @@
  */
 #include <math.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "app_config.h"
 #include "control_params.h"
@@ -52,7 +55,45 @@ typedef struct {
     /* ゲインの読み書き(ファームウェアと同じ一覧) */
     control_params_ctx_t params_ctx;
     param_table_t params;
+    /* ゲインの保存(フラッシュの代わり。path があれば、そのファイルにも書く) */
+    uint8_t store[PARAM_STORE_BYTES];
+    char store_path[512];
+    param_storage_t storage;
 } fw_sim_t;
+
+static const uint8_t *store_read(void *ctx)
+{
+    return ((fw_sim_t *)ctx)->store;
+}
+
+static int store_erase(void *ctx)
+{
+    fw_sim_t *s = ctx;
+    memset(s->store, 0xFF, sizeof(s->store));
+    if (s->store_path[0] != '\0') {
+        remove(s->store_path);
+    }
+    return 0;
+}
+
+static int store_write(void *ctx, const uint8_t *data, uint32_t len)
+{
+    fw_sim_t *s = ctx;
+    if (len > sizeof(s->store)) {
+        return -1;
+    }
+    memset(s->store, 0xFF, sizeof(s->store));
+    memcpy(s->store, data, len);
+    if (s->store_path[0] == '\0') {
+        return 0;
+    }
+    FILE *f = fopen(s->store_path, "wb");
+    if (f == NULL) {
+        return -1;
+    }
+    size_t written = fwrite(s->store, 1, sizeof(s->store), f);
+    return (fclose(f) == 0 && written == sizeof(s->store)) ? 0 : -1;
+}
 
 static fw_sim_t *create(float no_load_speed, float time_constant)
 {
@@ -69,7 +110,10 @@ static fw_sim_t *create(float no_load_speed, float time_constant)
         s->pid[i] = (speed_pid_t){.kp = APP_KP, .ki = APP_KI, .kff = APP_KFF, .max_duty = APP_MAX_DUTY};
         speed_pid_reset(&s->pid[i]);
     }
-    s->params_ctx = (control_params_ctx_t){.pid = {&s->pid[0], &s->pid[1]}, .module = NULL};
+    memset(s->store, 0xFF, sizeof(s->store));
+    s->storage = (param_storage_t){store_read, store_write, store_erase, s};
+    s->params_ctx = (control_params_ctx_t){.pid = {&s->pid[0], &s->pid[1]}, .module = NULL,
+                                           .storage = &s->storage, .idle = true};   /* 止まっている */
     control_params_init(&s->params, &s->params_ctx);
     return s;
 }
@@ -121,6 +165,26 @@ void fw_param(void *sim, const uint8_t *data, int len, uint8_t reply[8])
     params_handle(&s->params, data, (uint8_t)len, reply);
 }
 
+/*
+ * ゲインの保存場所(フラッシュの代わり)をファイルにして、保存したゲインがあれば使う(起動したときの
+ * control_params_load と同じ)。path が空なら、メモリにだけ保存する。param_store_load の結果を返す。
+ */
+int fw_store_open(void *sim, const char *path)
+{
+    fw_sim_t *s = sim;
+    snprintf(s->store_path, sizeof(s->store_path), "%s", path != NULL ? path : "");
+    memset(s->store, 0xFF, sizeof(s->store));
+    if (s->store_path[0] != '\0') {
+        FILE *f = fopen(s->store_path, "rb");
+        if (f != NULL) {
+            size_t got = fread(s->store, 1, sizeof(s->store), f);
+            (void)got;
+            fclose(f);
+        }
+    }
+    return control_params_load(&s->params_ctx);
+}
+
 /* ---- モーター 2 個の速度制御(APP なしの通常版。オムニホイール用) ---- */
 
 void *fw_board_create(float no_load_speed, float time_constant)
@@ -137,6 +201,8 @@ void fw_board_run(void *sim, float target1, float target2, int running, float du
         measure(s);
         control(s, target, running);
     }
+    s->params_ctx.idle = fabsf(s->measured[0]) < APP_STORE_IDLE_SPEED
+                         && fabsf(s->measured[1]) < APP_STORE_IDLE_SPEED;
     out[0] = s->measured[0];
     out[1] = s->measured[1];
 }
@@ -193,6 +259,8 @@ void fw_swerve_run(void *sim, float target_angle, float target_wheel, int runnin
         }
         control(s, target, running);
     }
+    s->params_ctx.idle = fabsf(s->measured[0]) < APP_STORE_IDLE_SPEED
+                         && fabsf(s->measured[1]) < APP_STORE_IDLE_SPEED;
     out[0] = s->module.angle;
     out[1] = swerve_wheel_speed(&s->module, s->measured[0], s->measured[1]);
     double sum = s->plant[0].angle + s->plant[1].angle;

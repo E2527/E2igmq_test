@@ -9,6 +9,7 @@
 #include "can_node.h"
 #include "control_params.h"
 #include "motor.h"
+#include "param_store.h"
 #include "params.h"
 #include "speed_pid.h"
 #include "swerve_module.h"
@@ -591,6 +592,153 @@ static void test_swerve_feedforward_and_jumps(void)
     CHECK(swerve_steer_rate(&d, m1, m2) < still - 1.0f);           /* ブレーキがかかる */
 }
 
+/* ---------------- param_store(ゲインをフラッシュに保存する) ---------------- */
+
+/* フラッシュの代わりの RAM。消すと 0xFF になる(本物のフラッシュと同じ) */
+static uint8_t g_flash[PARAM_STORE_BYTES];
+static int g_flash_writes, g_flash_fail;
+
+static const uint8_t *ram_read(void *ctx)
+{
+    (void)ctx;
+    return g_flash;
+}
+
+static int ram_erase(void *ctx)
+{
+    (void)ctx;
+    memset(g_flash, 0xFF, sizeof(g_flash));
+    return g_flash_fail;
+}
+
+static int ram_write(void *ctx, const uint8_t *data, uint32_t len)
+{
+    ram_erase(ctx);
+    if (g_flash_fail || len > sizeof(g_flash)) {
+        return -1;
+    }
+    memcpy(g_flash, data, len);
+    g_flash_writes++;
+    return 0;
+}
+
+static const param_storage_t k_ram_storage = {ram_read, ram_write, ram_erase, NULL};
+
+/* app_config.h の値で、スワーブの基板を 1 つ起動する */
+static void boot_swerve(speed_pid_t pid[2], swerve_module_t *module, control_params_ctx_t *ctx,
+                        param_table_t *table, float default_kp)
+{
+    for (int i = 0; i < 2; i++) {
+        pid[i] = (speed_pid_t){.kp = default_kp, .ki = 0.5f, .kff = 0.03f, .max_duty = 0.95f};
+    }
+    swerve_config_t cfg = {.steer_ratio = 0.25f, .wheel_ratio = 0.5f, .angle_kp = 8.0f,
+                           .max_steer_rate = 6.0f, .max_motor_speed = 25.0f};
+    swerve_init(module, &cfg, 0.0f);
+    *ctx = (control_params_ctx_t){.pid = {&pid[0], &pid[1]}, .module = module,
+                                  .storage = &k_ram_storage};
+    control_params_init(table, ctx);
+}
+
+static float store_state(const param_table_t *table)
+{
+    uint8_t reply[8];
+    params_handle(table, (const uint8_t[]){PARAM_ID_STORE}, 1, reply);
+    return reply_value(reply);
+}
+
+static void test_param_store_roundtrip(void)
+{
+    speed_pid_t pid[2];
+    swerve_module_t module;
+    control_params_ctx_t ctx;
+    param_table_t table;
+    uint8_t req[8], reply[8];
+    memset(g_flash, 0xFF, sizeof(g_flash));                        /* 何も書いていないフラッシュ */
+    g_flash_writes = 0;
+    g_flash_fail = 0;
+
+    boot_swerve(pid, &module, &ctx, &table, 0.02f);
+    CHECK(control_params_load(&ctx) == PARAM_STORE_EMPTY);
+    CHECK(store_state(&table) == PARAM_STORE_DEFAULTS);
+    write_request(req, PARAM_ID_SPEED_KP, 0.04f);
+    params_handle(&table, req, 8, reply);
+    write_request(req, PARAM_ID_ANGLE_KD, 0.3f);
+    params_handle(&table, req, 8, reply);
+    CHECK(store_state(&table) == PARAM_STORE_CHANGED);
+
+    ctx.idle = false;                                              /* 回っているときは保存しない */
+    write_request(req, PARAM_ID_STORE, 1.0f);
+    params_handle(&table, req, 8, reply);
+    CHECK(reply[1] == PARAM_OK && reply_value(reply) == PARAM_STORE_BUSY && g_flash_writes == 0);
+    CHECK(store_state(&table) == PARAM_STORE_CHANGED);             /* 理由は 1 回だけ返す */
+
+    ctx.idle = true;
+    params_handle(&table, req, 8, reply);
+    CHECK(reply[1] == PARAM_OK && reply_value(reply) == PARAM_STORE_SAVED && g_flash_writes == 1);
+
+    swerve_set_angle(&module, 1.0f);                               /* 向きは保存しない */
+    boot_swerve(pid, &module, &ctx, &table, 0.02f);                /* 電源を入れ直す */
+    CHECK(control_params_load(&ctx) == 8);                         /* 速度 4 個 + 向き 4 個 */
+    CHECK(pid[0].kp == 0.04f && pid[1].kp == 0.04f && module.cfg.angle_kd == 0.3f);
+    CHECK(module.angle == 0.0f);
+    CHECK(store_state(&table) == PARAM_STORE_SAVED);
+
+    boot_swerve(pid, &module, &ctx, &table, 0.03f);                /* app_config.h を変えて書き込み直した */
+    CHECK(control_params_load(&ctx) == PARAM_STORE_STALE);         /* app_config.h の値が勝つ */
+    CHECK(pid[0].kp == 0.03f && store_state(&table) == PARAM_STORE_DEFAULTS);
+
+    boot_swerve(pid, &module, &ctx, &table, 0.02f);
+    CHECK(control_params_load(&ctx) == 8);
+    ctx.idle = true;
+    write_request(req, PARAM_ID_STORE, 0.0f);                      /* 保存を消す */
+    params_handle(&table, req, 8, reply);
+    CHECK(reply[1] == PARAM_OK && g_flash[0] == 0xFF);
+    CHECK(store_state(&table) == PARAM_STORE_CHANGED);             /* 今の値は残る(次の起動から元にもどる) */
+    boot_swerve(pid, &module, &ctx, &table, 0.02f);
+    CHECK(control_params_load(&ctx) == PARAM_STORE_EMPTY && pid[0].kp == 0.02f);
+
+    g_flash_fail = 1;                                              /* フラッシュに書けない */
+    ctx.idle = true;
+    write_request(req, PARAM_ID_STORE, 1.0f);
+    params_handle(&table, req, 8, reply);
+    CHECK(reply_value(reply) == PARAM_STORE_FAILED);
+    g_flash_fail = 0;
+
+    control_params_ctx_t none = {.pid = {&pid[0], &pid[1]}, .module = NULL};   /* 保存場所がない */
+    control_params_init(&table, &none);
+    CHECK(store_state(&table) == PARAM_STORE_NONE);
+}
+
+static void test_param_store_rejects_broken_data(void)
+{
+    speed_pid_t pid[2];
+    swerve_module_t module;
+    control_params_ctx_t ctx;
+    param_table_t table;
+    boot_swerve(pid, &module, &ctx, &table, 0.02f);
+    uint32_t defaults = param_store_values_crc(&table);
+    pid[0].kp = pid[1].kp = 0.05f;
+    uint8_t buf[PARAM_STORE_BYTES];
+    uint32_t len = param_store_pack(&table, defaults, buf, sizeof(buf));
+    CHECK(len == 12u + 8u * 8u + 4u);
+    CHECK(param_store_pack(&table, defaults, buf, 10) == 0);       /* 入らない */
+    len = param_store_pack(&table, defaults, buf, sizeof(buf));
+
+    pid[0].kp = pid[1].kp = 0.02f;
+    buf[20] ^= 0x01u;                                              /* 1 ビット壊れた */
+    CHECK(param_store_load(&table, defaults, buf, sizeof(buf)) == PARAM_STORE_EMPTY);
+    CHECK(pid[0].kp == 0.02f);
+    buf[20] ^= 0x01u;
+    CHECK(param_store_load(&table, defaults, buf, sizeof(buf)) == 8 && pid[0].kp == 0.05f);
+
+    /* モーター 2 個の基板で読むと、向きのゲインは使わない(その基板にない番号) */
+    control_params_ctx_t motors = {.pid = {&pid[0], &pid[1]}, .module = NULL};
+    control_params_init(&table, &motors);
+    CHECK(param_store_load(&table, defaults, buf, sizeof(buf)) == 4);
+
+    CHECK(param_store_crc32((const uint8_t *)"123456789", 9) == 0xCBF43926u);   /* CRC-32 の決まりの値 */
+}
+
 int main(void)
 {
     struct {
@@ -615,6 +763,8 @@ int main(void)
         {"control_params", test_control_params},
         {"can_node_params", test_can_node_params},
         {"uart_node_params", test_uart_node_params},
+        {"param_store_roundtrip", test_param_store_roundtrip},
+        {"param_store_rejects_broken_data", test_param_store_rejects_broken_data},
     };
     for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
         int before = g_failures;

@@ -1,7 +1,13 @@
 #include "app_common.h"
 
+#include <math.h>
+#include <string.h>
+
 #include "app_config.h"
 #include "main.h"
+
+/* リンカスクリプト(STM32F303K8Tx_FLASH.ld)の、ゲインの保存用のページ */
+extern const uint8_t _param_store_start[];
 
 static void setup_motor(motor_t *m, uint32_t pwm_channel, GPIO_TypeDef *dir_port, uint16_t dir_pin,
                         TIM_HandleTypeDef *enc_tim, int8_t dir_sign, int8_t enc_sign)
@@ -26,6 +32,67 @@ void app_motors_init(motor_t motors[2])
                 APP_MOTOR1_DIR_SIGN, APP_MOTOR1_ENC_SIGN);
     setup_motor(&motors[1], TIM_CHANNEL_2, MOTOR2_DIR_GPIO_Port, MOTOR2_DIR_Pin, &htim3,
                 APP_MOTOR2_DIR_SIGN, APP_MOTOR2_ENC_SIGN);
+}
+
+/* ---- ゲインの保存(Flash の最後のページ) ---- */
+
+static motor_t *s_store_motors;
+
+static const uint8_t *store_read(void *ctx)
+{
+    (void)ctx;
+    return _param_store_start;
+}
+
+static int store_erase(void *ctx)
+{
+    (void)ctx;
+    FLASH_EraseInitTypeDef erase = {
+        .TypeErase = FLASH_TYPEERASE_PAGES,
+        .PageAddress = (uint32_t)_param_store_start,
+        .NbPages = 1,
+    };
+    uint32_t bad_page = 0;
+    HAL_FLASH_Unlock();
+    HAL_StatusTypeDef status = HAL_FLASHEx_Erase(&erase, &bad_page);
+    HAL_FLASH_Lock();
+    return status == HAL_OK ? 0 : -1;
+}
+
+static int store_write(void *ctx, const uint8_t *data, uint32_t len)
+{
+    /* 書いている間は(Flash から命令を読めないので)制御が止まる。止まる前に力を抜いておく */
+    for (int i = 0; s_store_motors != NULL && i < 2; i++) {
+        motor_set_duty(&s_store_motors[i], 0.0f);
+    }
+    if (store_erase(ctx) != 0) {
+        return -1;
+    }
+    HAL_StatusTypeDef status = HAL_OK;
+    HAL_FLASH_Unlock();
+    for (uint32_t i = 0; i < len && status == HAL_OK; i += 4u) {
+        uint32_t word = 0xFFFFFFFFu;
+        memcpy(&word, &data[i], len - i < 4u ? len - i : 4u);
+        status = HAL_FLASH_Program(FLASH_TYPEPROGRAM_WORD, (uint32_t)_param_store_start + i, word);
+    }
+    HAL_FLASH_Lock();
+    if (status != HAL_OK || memcmp(_param_store_start, data, len) != 0) {    /* 書けたか読んで確かめる */
+        return -1;
+    }
+    return 0;
+}
+
+static const param_storage_t k_flash_storage = {store_read, store_write, store_erase, NULL};
+
+const param_storage_t *app_param_storage(motor_t motors[2])
+{
+    s_store_motors = motors;
+    return &k_flash_storage;
+}
+
+bool app_motors_idle(float speed1, float speed2)
+{
+    return fabsf(speed1) < APP_STORE_IDLE_SPEED && fabsf(speed2) < APP_STORE_IDLE_SPEED;
 }
 
 void app_status_led(uint32_t now, bool running)

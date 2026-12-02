@@ -16,3 +16,4 @@ __pycache__/
 firmware/**/test/test_firmware
 # ロボットコンソールの「設定」タブで保存した、機械ごとの設定
 ros2_ws/robot_config/*.yaml
+ros2_ws/robot_config/firmware_sim/

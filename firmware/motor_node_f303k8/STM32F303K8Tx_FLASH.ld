@@ -1,6 +1,7 @@
 /*
  * STM32F303K8Tx のリンカスクリプト(Flash 64 KB、SRAM 12 KB、CCM RAM 4 KB)
- * CubeIDE が生成するものと同じ構成。
+ * CubeIDE が生成するものと同じ構成。ただし Flash の最後のページ(2 KB)は、ゲインの保存用に空けておく
+ * (プログラムが入らないようにする。stm32_can/param_store.h、app_common.c)。
  */
 ENTRY(Reset_Handler)
 
@@ -12,8 +13,12 @@ MEMORY
 {
   CCMRAM (xrw) : ORIGIN = 0x10000000, LENGTH = 4K
   RAM    (xrw) : ORIGIN = 0x20000000, LENGTH = 12K
-  FLASH  (rx)  : ORIGIN = 0x08000000, LENGTH = 64K
+  FLASH  (rx)  : ORIGIN = 0x08000000, LENGTH = 62K
+  PARAMS (r)   : ORIGIN = 0x0800F800, LENGTH = 2K     /* ゲインの保存(1 ページ) */
 }
+
+_param_store_start = ORIGIN(PARAMS);
+_param_store_size = LENGTH(PARAMS);
 
 SECTIONS
 {

@@ -2,8 +2,8 @@
  * 設定値(ゲインなど)を、通信で読み書きする(HAL に依存しないので PC でもテストできる)
  *
  * Pi のロボットコンソール(「調整」タブ)から、書き込み直さずにゲインを変えられる。
- * 変えた値は STM32 の RAM にだけ入る(電源を切ると app_config.h の値にもどる)。
- * 良い値が見つかったら app_config.h に書いて、書き込み直す。
+ * 変えた値は STM32 の RAM に入る。PARAM_ID_STORE に 1 を書くと、フラッシュに保存して、
+ * 次の起動からもその値を使う(param_store.h)。0 を書くと保存を消して、次の起動から app_config.h の値にもどる。
  *
  * 通信の中身(CAN でも USB シリアルでも同じ。Pi 側は stm_bridge の protocol.py):
  *
@@ -35,6 +35,15 @@
 #define PARAM_ID_ANGLE_FF 12
 #define PARAM_ID_MAX_STEER_RATE 13
 #define PARAM_ID_ANGLE 20           /* スワーブの今の向き [rad]。書くと、今の向きをその値にする(0 で「今を前」) */
+#define PARAM_ID_STORE 30           /* ゲインの保存。書く: 1 = フラッシュに保存、0 = 保存を消す。読む: 下の PARAM_STORE_* */
+
+/* PARAM_ID_STORE を読んだときの値 */
+#define PARAM_STORE_DEFAULTS 0.0f   /* app_config.h の値を使っている(保存していない) */
+#define PARAM_STORE_SAVED 1.0f      /* 保存した値を使っている */
+#define PARAM_STORE_CHANGED 2.0f    /* 調整で変えたが、まだ保存していない */
+#define PARAM_STORE_BUSY (-1.0f)    /* モーターが回っているので保存しなかった(書いた直後の返事だけ) */
+#define PARAM_STORE_FAILED (-2.0f)  /* フラッシュに書けなかった(書いた直後の返事だけ) */
+#define PARAM_STORE_NONE (-3.0f)    /* この基板は保存できない */
 
 /* 結果 */
 #define PARAM_OK 0

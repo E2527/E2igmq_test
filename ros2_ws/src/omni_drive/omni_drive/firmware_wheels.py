@@ -29,12 +29,17 @@ class FirmwareWheels(Node):
         firmware_dir = p('firmware_dir', firmware_sim.DEFAULT_FIRMWARE_DIR).value
         no_load_speed = p('motor_no_load_speed', 0.0).value      # 0 ならファームウェアの設定に合わせる
         time_constant = p('motor_time_constant', 0.0).value
+        # 「調整」タブで保存したゲインを置くところ(本物のフラッシュの代わり。空ならメモリだけ)
+        store_dir = p('store_dir', firmware_sim.default_store_dir()).value
         self.timeout_s = p('timeout_s', 0.1).value
         rate_hz = p('rate_hz', 100.0).value
 
         lib = firmware_sim.build(firmware_dir)
         self.sims = {b: firmware_sim.BoardSim(lib, no_load_speed, time_constant)
                      for b in self.boards}
+        for board, sim in self.sims.items():
+            if sim.open_store(firmware_sim.store_path(store_dir, board)) >= 0:
+                self.get_logger().info(f'stm{board}: 保存したゲインを使います')
         self.targets = {b: (0.0, [0.0, 0.0]) for b in self.boards}
         self.pubs = {}
         for board in self.boards:

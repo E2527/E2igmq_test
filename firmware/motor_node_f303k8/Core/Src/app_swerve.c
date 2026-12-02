@@ -16,6 +16,7 @@
  *   (手でまっすぐ前に向けてから押す。通信の PARAM_ID_ANGLE)。
  *
  * ゲイン(速度の PID、向きの kp / kd / ff)は、「調整」タブで書き込み直さずに変えられる(control_params.c)。
+ * 「STM32 に保存」でフラッシュに保存すると、次の起動からもその値を使う(止まっているときだけ保存できる)。
  *
  * 指令が APP_COMMAND_TIMEOUT_MS 以上届かなければ、2 個とも止める(力を抜く)。
  * 状態 LED(LD3)の意味はモーター制御のときと同じ(ゆっくり = 指令あり、速い = 指令なし)。
@@ -56,8 +57,10 @@ void app_init(void)
         Error_Handler();
     }
     s_params_ctx = (control_params_ctx_t){.pid = {&s_motors[0].pid, &s_motors[1].pid},
-                                          .module = &s_module};
+                                          .module = &s_module,
+                                          .storage = app_param_storage(s_motors)};
     control_params_init(&s_params, &s_params_ctx);
+    control_params_load(&s_params_ctx);    /* 「調整」タブで保存したゲインがあれば使う */
     link_set_params(&s_params);
     s_last_tick = HAL_GetTick();
 }
@@ -122,6 +125,7 @@ void app_loop(void)
         motor_control(&s_motors[0], motor1, running, dt);
         motor_control(&s_motors[1], motor2, running, dt);
 
+        s_params_ctx.idle = app_motors_idle(speed1, speed2);
         const float state[2] = {s_module.angle, swerve_wheel_speed(&s_module, speed1, speed2)};
         link_set_state(state, 2);
         app_status_led(now, running);

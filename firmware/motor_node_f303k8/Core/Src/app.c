@@ -35,8 +35,10 @@ void app_init(void)
     if (link_init() != HAL_OK) {
         Error_Handler();
     }
-    s_params_ctx = (control_params_ctx_t){.pid = {&s_motors[0].pid, &s_motors[1].pid}, .module = NULL};
+    s_params_ctx = (control_params_ctx_t){.pid = {&s_motors[0].pid, &s_motors[1].pid}, .module = NULL,
+                                          .storage = app_param_storage(s_motors)};
     control_params_init(&s_params, &s_params_ctx);
+    control_params_load(&s_params_ctx);    /* 「調整」タブで保存したゲインがあれば使う */
     link_set_params(&s_params);
     s_last_tick = HAL_GetTick();
 }
@@ -61,6 +63,7 @@ void app_loop(void)
         for (int i = 0; i < 2; i++) {
             speed[i] = motor_update(&s_motors[i], target[i], s_running, dt);
         }
+        s_params_ctx.idle = app_motors_idle(speed[0], speed[1]);
         link_set_state(speed, 2);
         app_status_led(now, s_running);
     }

@@ -12,7 +12,7 @@
 """
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
@@ -69,8 +69,13 @@ def generate_launch_description():
         # 操縦と表示(PC で)。PC から Wi-Fi で操縦するときは、PC で teleop.launch.py を起動する。
         # nav / amcl は、上で起動するので false を渡す(渡さないと、この起動ファイルの nav / amcl が
         # teleop.launch.py にもそのまま見えて、AMCL や Nav2 が 2 つ起動してしまう)
-        _include('swerve_drive', 'teleop.launch.py',
-                 {'console': LaunchConfiguration('console'), 'simulator': sim,
-                  'joy': LaunchConfiguration('joy'), 'rviz': 'false',
-                  'nav': 'false', 'amcl': 'false'}),
+        # GroupAction(scoped=True) で囲むのは、ここで渡す rviz:=false などが、呼んだ側
+        # (swerve.launch.py / omni.launch.py)にもどって上書きしないようにするため
+        # (囲まないと ./sim.sh rviz でも rviz2 が起動しなかった)
+        GroupAction(scoped=True, forwarding=True, actions=[
+            _include('swerve_drive', 'teleop.launch.py',
+                     {'console': LaunchConfiguration('console'), 'simulator': sim,
+                      'joy': LaunchConfiguration('joy'), 'rviz': 'false',
+                      'nav': 'false', 'amcl': 'false'}),
+        ]),
     ])

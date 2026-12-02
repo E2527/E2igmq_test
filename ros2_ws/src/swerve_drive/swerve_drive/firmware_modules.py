@@ -36,12 +36,17 @@ class FirmwareModules(Node):
         time_constant = p('motor_time_constant', 0.0).value      # 速さが追いつく速さ [s]
         mech_steer = p('mech_steer_ratio', 0.0).value             # 本当の機構のギア比
         mech_wheel = p('mech_wheel_ratio', 0.0).value
+        # 「調整」タブで保存したゲインを置くところ(本物のフラッシュの代わり。空ならメモリだけ)
+        store_dir = p('store_dir', firmware_sim.default_store_dir()).value
         self.timeout_s = p('timeout_s', 0.1).value      # app_config.h の APP_COMMAND_TIMEOUT_MS
         rate_hz = p('rate_hz', 100.0).value
 
         lib = firmware_sim.build(firmware_dir)
         self.sims = [firmware_sim.SwerveSim(lib, no_load_speed, time_constant, mech_steer,
                                             mech_wheel) for _ in self.ids]
+        for dev_id, sim in zip(self.ids, self.sims):
+            if sim.open_store(firmware_sim.store_path(store_dir, dev_id)) >= 0:
+                self.get_logger().info(f'stm{dev_id}: 保存したゲインを使います')
         self.targets = [(0.0, 0.0, 0.0)] * len(self.ids)   # (受け取った時刻, 向き, 速さ)
         self.state_pubs = []
         self.true_pubs = []
