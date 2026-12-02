@@ -1,0 +1,19 @@
+# オムニホイールの 3 輪(120° おき)。config/omni.yaml の並びだけを書き換える
+#   ./sim.sh omni 3 / ros2 launch omni_drive omni.launch.py layout:=3
+#
+#          前(+x)
+#            front          ← 横向き(前に進むときは回らない)
+#           /     \
+#     rear_left   rear_right
+#
+# タイヤの正の向きは、全部「ロボットが反時計回りに回る向き」にそろえている。
+# STM32 は 1 枚でモーター 2 個なので 2 枚(ID 2 のモーター 2 は空き)
+omni_drive:
+  ros__parameters:
+    wheel_names: [front, rear_left, rear_right]
+    wheel_x: [0.2, -0.1, -0.1]
+    wheel_y: [0.0, 0.1732, -0.1732]
+    wheel_direction_deg: [90.0, -150.0, -30.0]
+    device_ids: [1, 1, 2]
+    channels: [1, 2, 1]
+    wheel_sign: [1, 1, 1]

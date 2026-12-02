@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from swerve_drive import robot_config as rc
 
@@ -39,3 +41,17 @@ def test_config_dir_from_env(monkeypatch, tmp_path):
     monkeypatch.setenv('ROBOT_CONFIG_DIR', str(tmp_path))
     assert rc.config_dir() == str(tmp_path)
     assert rc.override_path('joy_node') == str(tmp_path / 'joy_node.yaml')
+
+
+def test_layout_params_and_param_from_files(tmp_path):
+    share = os.path.join(os.path.dirname(__file__), '..')          # パッケージのソース
+    base = os.path.join(share, 'config', 'swerve.yaml')
+    assert rc.layout_params(share, 'swerve', '') == []
+    files = [base, *rc.layout_params(share, 'swerve', '3')]
+    assert files[-1].endswith('swerve_3.yaml')
+    assert rc.param_from_files([base], 'swerve_drive', 'device_ids') == [1, 2, 3, 4]
+    assert rc.param_from_files(files, 'swerve_drive', 'device_ids') == [1, 2, 3]   # あとが勝つ
+    assert rc.param_from_files(files, 'swerve_drive', 'wheel_radius') == 0.05     # 元のまま
+    assert rc.param_from_files(files, 'swerve_drive', 'no_such') is None
+    with pytest.raises(ValueError, match='使えるもの: 3'):
+        rc.layout_params(share, 'swerve', '5')

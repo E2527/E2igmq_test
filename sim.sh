@@ -5,6 +5,7 @@
 #
 #   ./sim.sh            … スワーブ(swerve_drive)
 #   ./sim.sh omni       … オムニホイール(omni_drive)
+#   ./sim.sh 3          … 3 輪(./sim.sh omni 3 ならオムニの 3 輪)
 #   ./sim.sh fw         … STM32 のファームウェアもそのまま動かす
 #   ./sim.sh joy        … ゲームパッドでも操縦する
 #   ./sim.sh rviz       … rviz2 も開く(./sim.sh omni fw rviz のように組み合わせる)
