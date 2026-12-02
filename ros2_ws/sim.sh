@@ -12,8 +12,9 @@
 #   ./sim.sh noamcl     … AMCL を使わない(ふつうは AMCL が、LiDAR と地図を重ねて、タイヤの滑りなどの
 #                         ずれを定期的に直す。使わないと、置き直した位置からオドメトリのまま)
 #   ./sim.sh imu        … IMU(ジャイロ)のふりを足して、オドメトリと合わせる(robot_localization)。
-#                         タイヤが滑っても向きがずれにくい(fw の「わざと故障」の滑りで試せる)
-#   (swerve / omni / fw / joy / rviz / nav / noamcl / imu は好きな順番で組み合わせられる。例: ./sim.sh omni nav)
+#                         タイヤが滑っても向きがずれにくい。drive_setup の「IMU を使う」に印を付けると、
+#                         imu を書かなくても使う(./sim.sh noimu で、そのときも使わない)
+#   (swerve / omni / fw / joy / rviz / nav / noamcl / imu / noimu は好きな順番で組み合わせられる。例: ./sim.sh omni nav)
 #
 # 起動する前に、変わったところだけ colcon build する(数秒)。Ctrl+C で全部止まる。
 # ホストからはリポジトリの一番上の ./sim.sh(中でこれを呼ぶ)を使う。
@@ -26,7 +27,7 @@ joy=false
 rviz=false
 nav=false
 amcl=true
-imu=false
+imu=auto    # swerve.yaml / omni.yaml の use_imu(drive_setup の「IMU を使う」)で決める
 for arg in "$@"; do
     case "$arg" in
         swerve | omni) drive=$arg ;;
@@ -36,9 +37,10 @@ for arg in "$@"; do
         nav) nav=true ;;
         noamcl) amcl=false ;;
         imu) imu=true ;;
+        noimu) imu=false ;;
         amcl) amcl=true ;;    # 前の使い方(今はふつうに AMCL を使う)
         *)
-            echo "使い方: $0 [swerve|omni] [fw] [joy] [rviz] [nav] [noamcl] [imu]" >&2
+            echo "使い方: $0 [swerve|omni] [fw] [joy] [rviz] [nav] [noamcl] [imu|noimu]" >&2
             exit 1
             ;;
     esac

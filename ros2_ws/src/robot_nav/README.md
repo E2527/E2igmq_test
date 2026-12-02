@@ -93,11 +93,13 @@ field:
 
 IMU を付けると、タイヤが滑っても**向き**がずれにくくなります。ふだんは**オフ**です(何も起動しません)。
 
+**使う・使わないの切り替え**は、`drive_setup`(`ros2 run swerve_drive drive_setup`)の「**IMU を使う**」に印を付けて保存します(`swerve.yaml` の `use_imu: true` になる。オムニは `omni.yaml` の `use_imu` を手で書き換える)。そのあと起動し直すと使います。その場だけ変えたいときは `./sim.sh imu` / `./sim.sh noimu`、実機は `IMU=true` / `IMU=false`(起動ファイルの `imu:=true` / `imu:=false`)が優先されます。
+
 | 部品 | 何をするか |
 |---|---|
 | IMU のドライバー | `/imu`(`sensor_msgs/Imu`)を出す。使うのは回る速さ(`angular_velocity.z`)だけ |
 | EKF(`robot_localization`) | タイヤのオドメトリ(`/odom`)と `/imu` を合わせて、TF の `odom → base_link` と `/odometry/filtered` を出す。設定は `config/ekf.yaml` |
-| 足回り | `imu:=true` のとき、起動ファイルが `publish_tf: false` にする(`odom → base_link` を出すのが 2 つにならないように) |
+| 足回り | IMU を使うとき、起動ファイルが `publish_tf: false` にする(`odom → base_link` を出すのが 2 つにならないように) |
 
 前後・左右の速さはタイヤから、回る速さは IMU とタイヤの両方から取ります。IMU の方がばらつきが小さいので、ほぼ IMU を信じます(IMU が止まっても、タイヤの回る速さで動き続けます)。
 
@@ -114,7 +116,7 @@ IMU を付けると、タイヤが滑っても**向き**がずれにくくなり
 
 1. IMU を決めて、ROS のドライバーで `/imu` を出す(例: BNO055 を Pi の I2C につなぐ。ドライバーの起動ファイルを足回りと一緒に起動する)。
 2. IMU の `frame_id` を確かめる。ロボットの中心に前を向けて付けたなら `base_link` にする。違う向きや場所なら、`base_link → IMU の frame_id` の TF(`static_transform_publisher`)を出す(向きがずれていると、回る向きが逆や 0 になる)。
-3. Pi の足回りを `IMU=true` で起動する: `IMU=true docker compose --profile robot up -d drive`(PC で試すときは `ros2 launch swerve_drive swerve.launch.py imu:=true`)。
+3. `drive_setup` で「IMU を使う」に印を付けて保存し、Pi のイメージを作り直して足回りを起動し直す(すぐ試すだけなら `IMU=true docker compose --profile robot up -d drive`)。
 4. ロボットをその場で 1 回転させて、rviz2 で `base_link` も 1 回転するか確かめる。
 
 ## 実機で

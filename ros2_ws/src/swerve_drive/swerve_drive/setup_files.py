@@ -15,7 +15,7 @@ FIRMWARE_KEYS = ('APP_COUNTS_PER_REV', 'APP_SWERVE_STEER_RATIO', 'APP_SWERVE_WHE
                  'APP_SWERVE_COUPLING', 'APP_SWERVE_MAX_MOTOR_SPEED')
 # 画面で扱う Pi の設定
 YAML_KEYS = ('module_names', 'device_ids', 'module_x', 'module_y', 'wheel_radius',
-             'max_wheel_speed')
+             'max_wheel_speed', 'use_imu')
 
 # 整数で書く Pi の設定(ほかの数は、ROS のパラメータの型が変わらないように、必ず小数で書く)
 INT_KEYS = ('device_ids',)
@@ -72,8 +72,10 @@ def read_yaml_values(text, names=YAML_KEYS):
 
 
 def _parse_item(raw):
-    """YAML の値 1 個: 整数なら int、小数なら float、それ以外は文字列(名前)."""
+    """YAML の値 1 個: true / false なら bool、整数なら int、小数なら float、それ以外は文字列(名前)."""
     raw = raw.strip().strip('\'"')
+    if raw.lower() in ('true', 'false'):
+        return raw.lower() == 'true'
     for kind in (int, float):
         try:
             return kind(raw)
@@ -108,6 +110,8 @@ def write_yaml_values(text, values):
 
 def _item(value, as_int=False):
     """YAML に書く値 1 個(名前はそのまま、as_int なら整数、それ以外は小数点を付ける)."""
+    if isinstance(value, bool):
+        return 'true' if value else 'false'
     if isinstance(value, str):
         return value
     if as_int:

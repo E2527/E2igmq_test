@@ -5,7 +5,8 @@
 
 「保存」を押すと、次の 2 つのファイルの値だけを書き換える(コメントやほかの行はそのまま):
     firmware/motor_node_f303k8/Core/Inc/app_config.h … STM32(エンコーダのカウント数、ギア比、モーターの上限)
-    ros2_ws/src/swerve_drive/config/swerve.yaml       … Pi(モジュールの数と位置・ID、タイヤの半径、速さの上限)
+    ros2_ws/src/swerve_drive/config/swerve.yaml       … Pi(モジュールの数と位置・ID、タイヤの半径、速さの上限、
+                                                        IMU を使うか)
 
 モジュールの数(2・3・4・6 個)や間隔を変えると、下の表(名前・ID・位置)がすぐ作り直される。
 表は直接書き換えてもよい(行を足す・消すこともできる)ので、ほかの並べ方にもできる。
@@ -21,9 +22,10 @@ import math
 import os
 import sys
 
-from PyQt5.QtWidgets import (QApplication, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox,
-                             QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton, QSpinBox,
-                             QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+from PyQt5.QtWidgets import (QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout,
+                             QGroupBox, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
+                             QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout,
+                             QWidget)
 
 from . import setup_files as sf
 
@@ -91,6 +93,7 @@ class SetupWindow(QWidget):
         self.length.setValue(length * 1000)
         self.width.setValue(width * 1000)
         self.radius.setValue(self.pi['wheel_radius'] * 1000)
+        self.use_imu.setChecked(bool(self.pi['use_imu']))
         index = self.count.findData(len(self.pi['module_names']))
         if index >= 0:
             self.count.blockSignals(True)
@@ -194,7 +197,8 @@ class SetupWindow(QWidget):
             return
         pi = {'module_names': names, 'device_ids': ids, 'module_x': xs, 'module_y': ys,
               'wheel_radius': self.radius.value() / 1000,
-              'max_wheel_speed': round(self.max_wheel(), 2)}
+              'max_wheel_speed': round(self.max_wheel(), 2),
+              'use_imu': self.use_imu.isChecked()}
         try:
             for path, writer, values in ((self.app_config, sf.write_defines, fw),
                                          (self.swerve_yaml, sf.write_yaml_values, pi)):
@@ -289,6 +293,11 @@ class SetupWindow(QWidget):
 
         self.radius = spin_box(self.pi['wheel_radius'] * 1000, 1, 1000, 2, 0.5, 'mm')
         form.addRow('タイヤの半径', self.radius)
+        self.use_imu = QCheckBox('IMU(ジャイロ)をオドメトリと合わせる')
+        self.use_imu.setChecked(bool(self.pi['use_imu']))
+        self.use_imu.setToolTip('タイヤが滑っても向きがずれにくくなる。IMU のドライバーで /imu を出しておく'
+                                '(robot_nav の README の「IMU」)。./sim.sh ではシミュレーション用の IMU を使う')
+        form.addRow('IMU を使う', self.use_imu)
         return group
 
     def make_result_group(self):
