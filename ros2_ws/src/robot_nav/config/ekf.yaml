@@ -1,0 +1,37 @@
+# robot_localization の EKF の設定(launch/imu.launch.py。./sim.sh imu、実機は imu:=true のときだけ使う)
+#
+# タイヤのオドメトリ(/odom)と IMU(/imu)を合わせて、TF の odom → base_link と /odometry/filtered を出す。
+#   前後・左右の速さ … タイヤのオドメトリから
+#   回る速さ         … IMU と、タイヤのオドメトリの両方から。ばらつき(共分散)の小さい IMU の方を強く信じる。
+#                      IMU が止まっても、タイヤの回る速さで動き続ける
+# タイヤが滑っても、向きが IMU でずれにくくなる。
+# 使うときは、足回り(swerve_drive / omni_drive)の publish_tf を false にする(起動ファイルが自動でやる)。
+#
+# *_config の 15 個の並び(true = 使う):
+#   [x, y, z,  roll, pitch, yaw,  vx, vy, vz,  vroll, vpitch, vyaw,  ax, ay, az]
+ekf_filter_node:
+  ros__parameters:
+    frequency: 50.0                 # 出す周期 [Hz]
+    sensor_timeout: 0.2             # これ以上届かないセンサーは、無いものとして予測だけで進める [s]
+    two_d_mode: true                # 床の上だけを動く(高さ・傾きは 0)
+    publish_tf: true                # odom → base_link を出す
+    map_frame: map
+    odom_frame: odom
+    base_link_frame: base_link
+    world_frame: odom               # map → odom は AMCL(またはシミュレーション)が出す
+
+    odom0: odom
+    odom0_config: [false, false, false,
+                   false, false, false,
+                   true,  true,  false,
+                   false, false, true,
+                   false, false, false]
+    odom0_queue_size: 10
+
+    imu0: imu
+    imu0_config: [false, false, false,
+                  false, false, false,
+                  false, false, false,
+                  false, false, true,
+                  false, false, false]
+    imu0_queue_size: 20

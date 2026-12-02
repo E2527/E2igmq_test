@@ -21,6 +21,7 @@
     lidar         … true(sim のとき): シミュレーション用の LiDAR で /scan を出す
     nav           … true: 自動操縦(Nav2。robot_nav)も起動する(今はシミュレーション用。./sim.sh omni nav)
     amcl          … true: AMCL で、LiDAR と地図を重ねて自分の位置を直す(robot_nav)
+    imu           … true: IMU(ジャイロ)とオドメトリを合わせる(swerve.launch.py の imu と同じ)
     can_interface … stm_bridge の通信の線(can0 / serial:/dev/ttyACM0)。
                     指定しなければ環境変数 STM_INTERFACE、それもなければ bridge.yaml の値
 
@@ -35,13 +36,15 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import EnvironmentVariable, LaunchConfiguration
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from swerve_drive.robot_config import override_params
 import yaml
 
 # drive_common.launch.py にそのまま渡す引数
-COMMON_ARGS = ('sim', 'console', 'joy', 'field', 'lidar', 'start', 'nav', 'amcl')
+COMMON_ARGS = ('sim', 'console', 'joy', 'field', 'lidar', 'start', 'nav', 'amcl', 'imu')
+# IMU を使う(imu:=true)ときは、odom → base_link を robot_localization が出すので、足回りは出さない
+NO_IMU = PythonExpression(["'", LaunchConfiguration('imu'), "' != 'true'"])
 
 
 def _boards(context):
@@ -86,13 +89,15 @@ def generate_launch_description():
         DeclareLaunchArgument('start', default_value=''),
         DeclareLaunchArgument('nav', default_value='false'),
         DeclareLaunchArgument('amcl', default_value='false'),
+        DeclareLaunchArgument('imu', default_value='false'),
 
         DeclareLaunchArgument(
             'can_interface', default_value=EnvironmentVariable('STM_INTERFACE', default_value='')),
 
         # 足回りの計算(/cmd_vel → 各ホイール、各ホイール → /odom)
         Node(package='omni_drive', executable='omni_node', name='omni_drive',
-             parameters=[config, *override_params('omni_drive')], output='screen'),
+             parameters=[config, *override_params('omni_drive'),
+                         {'publish_tf': NO_IMU}], output='screen'),
 
         # 実機のふり / 実機とつなぐ
         OpaqueFunction(function=_boards),

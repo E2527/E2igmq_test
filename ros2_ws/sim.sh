@@ -11,7 +11,9 @@
 #   ./sim.sh nav        … 自動操縦(Nav2)も起動する。シミュレーターの「自動操縦」タブで地図をクリックすると走る
 #   ./sim.sh noamcl     … AMCL を使わない(ふつうは AMCL が、LiDAR と地図を重ねて、タイヤの滑りなどの
 #                         ずれを定期的に直す。使わないと、置き直した位置からオドメトリのまま)
-#   (swerve / omni / fw / joy / rviz / nav / noamcl は好きな順番で組み合わせられる。例: ./sim.sh omni nav)
+#   ./sim.sh imu        … IMU(ジャイロ)のふりを足して、オドメトリと合わせる(robot_localization)。
+#                         タイヤが滑っても向きがずれにくい(fw の「わざと故障」の滑りで試せる)
+#   (swerve / omni / fw / joy / rviz / nav / noamcl / imu は好きな順番で組み合わせられる。例: ./sim.sh omni nav)
 #
 # 起動する前に、変わったところだけ colcon build する(数秒)。Ctrl+C で全部止まる。
 # ホストからはリポジトリの一番上の ./sim.sh(中でこれを呼ぶ)を使う。
@@ -24,6 +26,7 @@ joy=false
 rviz=false
 nav=false
 amcl=true
+imu=false
 for arg in "$@"; do
     case "$arg" in
         swerve | omni) drive=$arg ;;
@@ -32,9 +35,10 @@ for arg in "$@"; do
         rviz) rviz=true ;;
         nav) nav=true ;;
         noamcl) amcl=false ;;
+        imu) imu=true ;;
         amcl) amcl=true ;;    # 前の使い方(今はふつうに AMCL を使う)
         *)
-            echo "使い方: $0 [swerve|omni] [fw] [joy] [rviz] [nav] [noamcl]" >&2
+            echo "使い方: $0 [swerve|omni] [fw] [joy] [rviz] [nav] [noamcl] [imu]" >&2
             exit 1
             ;;
     esac
@@ -43,4 +47,4 @@ done
 colcon build --symlink-install --packages-up-to "${drive}_drive" robot_nav
 source install/setup.bash
 exec ros2 launch "${drive}_drive" "${drive}.launch.py" sim:=true console:=true \
-    "firmware:=$firmware" "joy:=$joy" "rviz:=$rviz" "nav:=$nav" "amcl:=$amcl"
+    "firmware:=$firmware" "joy:=$joy" "rviz:=$rviz" "nav:=$nav" "amcl:=$amcl" "imu:=$imu"

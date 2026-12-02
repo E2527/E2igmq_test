@@ -27,7 +27,7 @@ swerve_drive:
     rate_hz: 50.0                           # 指令を出す周期
     odom_frame: odom
     base_frame: base_link
-    publish_tf: true                        # odom → base_link の TF を出す(robot_localization を使うときは false)
+    publish_tf: true                        # odom → base_link の TF を出す(起動ファイルの imu:=true のときは、起動ファイルが false にする)
 
 # 実機なしで試すときの、モジュールのふりをするノード
 # (device_ids は、起動ファイルが上の swerve_drive の device_ids を渡すので、書かなくてよい)

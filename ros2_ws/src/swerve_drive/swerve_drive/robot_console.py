@@ -87,6 +87,8 @@ QT_KEYS = {Qt.Key_W: 'w', Qt.Key_A: 'a', Qt.Key_S: 's', Qt.Key_D: 'd', Qt.Key_Q:
 STM_TOPIC = re.compile(r'^/stm(\d+)/(command|state)$')
 MAP_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                      durability=DurabilityPolicy.TRANSIENT_LOCAL)
+# odometry/filtered(IMU と合わせたオドメトリ)がこれより新しければ、/odom の代わりに使う [s]
+FILTERED_FRESH_S = 0.5
 
 
 def nav_robot_radius(default=0.35):
@@ -136,6 +138,10 @@ class ConsoleNode(Node):
                                               robot_status.STOP_QOS)
         self.create_subscription(Twist, 'cmd_vel', self.on_cmd_vel, 10)
         self.create_subscription(Odometry, 'odom', self.on_odom, 10)
+        # IMU を使う(imu:=true)ときは、IMU と合わせたオドメトリ(TF の odom → base_link と同じもの)を使う
+        self.filtered_at = None
+        self.create_subscription(Odometry, 'odometry/filtered',
+                                 lambda msg: self.on_odom(msg, filtered=True), 10)
         for drive in ('swerve', 'omni'):
             self.create_subscription(MarkerArray, f'{drive}/markers',
                                      lambda msg, d=drive: self.on_markers(d, msg), 10)
@@ -192,7 +198,12 @@ class ConsoleNode(Node):
     def on_cmd_vel(self, msg):
         self.state.on_cmd(msg.linear.x, msg.linear.y, msg.angular.z, time.monotonic())
 
-    def on_odom(self, msg):
+    def on_odom(self, msg, filtered=False):
+        now = time.monotonic()
+        if filtered:
+            self.filtered_at = now
+        elif self.filtered_at is not None and now - self.filtered_at < FILTERED_FRESH_S:
+            return      # IMU と合わせたオドメトリが届いている間は、タイヤだけのオドメトリは使わない
         pose, twist = msg.pose.pose, msg.twist.twist
         self.state.on_odom(pose.position.x, pose.position.y, yaw_of(pose.orientation),
                            twist.linear.x, twist.linear.y, twist.angular.z, time.monotonic())

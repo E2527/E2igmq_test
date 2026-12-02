@@ -89,6 +89,34 @@ field:
 - シミュレーターの「シミュレーション」タブの「ずれ」は、本当の位置(灰色の三角)との差です。滑りを入れても、AMCL が直すので小さいままになれば OK です。
 - 実機では `./console.sh amcl:=true field:=example` で、PC で動かします(LiDAR の `/scan` が要ります)。
 
+## IMU(ジャイロ)をオドメトリと合わせる(今は使わない。あとで使える)
+
+IMU を付けると、タイヤが滑っても**向き**がずれにくくなります。ふだんは**オフ**です(何も起動しません)。
+
+| 部品 | 何をするか |
+|---|---|
+| IMU のドライバー | `/imu`(`sensor_msgs/Imu`)を出す。使うのは回る速さ(`angular_velocity.z`)だけ |
+| EKF(`robot_localization`) | タイヤのオドメトリ(`/odom`)と `/imu` を合わせて、TF の `odom → base_link` と `/odometry/filtered` を出す。設定は `config/ekf.yaml` |
+| 足回り | `imu:=true` のとき、起動ファイルが `publish_tf: false` にする(`odom → base_link` を出すのが 2 つにならないように) |
+
+前後・左右の速さはタイヤから、回る速さは IMU とタイヤの両方から取ります。IMU の方がばらつきが小さいので、ほぼ IMU を信じます(IMU が止まっても、タイヤの回る速さで動き続けます)。
+
+**シミュレーターで試す**
+
+```bash
+./sim.sh imu            # ./sim.sh nav imu のように組み合わせられる
+```
+
+シミュレーション用の IMU(`field_map` の `fake_imu`)が、本当の向きの変わり方から `/imu` を出します。「わざと故障」で滑りや向きのずれを入れても、向きのずれが小さいままになれば OK です。
+`robot_localization` が入っていないと起動しません(古いイメージのとき)。そのときは、PC で `docker compose build dev` してイメージを作り直します。
+
+**実機で使うとき(IMU を付けたら)**
+
+1. IMU を決めて、ROS のドライバーで `/imu` を出す(例: BNO055 を Pi の I2C につなぐ。ドライバーの起動ファイルを足回りと一緒に起動する)。
+2. IMU の `frame_id` を確かめる。ロボットの中心に前を向けて付けたなら `base_link` にする。違う向きや場所なら、`base_link → IMU の frame_id` の TF(`static_transform_publisher`)を出す(向きがずれていると、回る向きが逆や 0 になる)。
+3. Pi の足回りを `IMU=true` で起動する: `IMU=true docker compose --profile robot up -d drive`(PC で試すときは `ros2 launch swerve_drive swerve.launch.py imu:=true`)。
+4. ロボットをその場で 1 回転させて、rviz2 で `base_link` も 1 回転するか確かめる。
+
 ## 実機で
 
 今は、**Nav2 は PC で動かします**(Nav2 一式は大きいので、Pi のイメージには入れていません)。LiDAR の `/scan` は Wi-Fi で PC に届きます。
@@ -148,4 +176,4 @@ docker compose --profile robot up -d drive
 
 - Nav2 を Pi で動かす(Pi のイメージに Nav2 を入れる。`docker/Dockerfile.pi` の `SKIP_KEYS` から外す)
 - 何か所かを順番に回る(`navigate_through_poses`)、決まった動きをボタンで呼ぶ
-- IMU を足して、オドメトリを良くする(robot_localization)
+- IMU の実機のドライバーを決めて、`imu:=true` で使う(上の「IMU」)

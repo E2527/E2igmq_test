@@ -25,6 +25,9 @@
     nav           … true: 自動操縦(Nav2。robot_nav)も起動する(今はシミュレーション用。./sim.sh nav)
     amcl          … true: AMCL で、LiDAR と地図を重ねて自分の位置を直す(robot_nav。今はシミュレーション用)。
                     false: シミュレーションでは、置き直した位置からオドメトリのまま(ずれは直らない)
+    imu           … true: IMU(ジャイロ)とオドメトリを合わせる(robot_nav の imu.launch.py。robot_localization)。
+                    sim のときはシミュレーション用の IMU も起動する。実機では IMU のドライバーを別に起動して
+                    /imu を出す。odom → base_link はこちらが出すので、足回りの publish_tf は false になる
     can_interface … stm_bridge の通信の線(can0 / serial:/dev/ttyACM0)。
                     指定しなければ環境変数 STM_INTERFACE、それもなければ bridge.yaml の値
 
@@ -40,13 +43,15 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import EnvironmentVariable, LaunchConfiguration
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from swerve_drive.robot_config import override_params
 import yaml
 
 # drive_common.launch.py にそのまま渡す引数
-COMMON_ARGS = ('sim', 'console', 'joy', 'field', 'lidar', 'start', 'nav', 'amcl')
+COMMON_ARGS = ('sim', 'console', 'joy', 'field', 'lidar', 'start', 'nav', 'amcl', 'imu')
+# IMU を使う(imu:=true)ときは、odom → base_link を robot_localization が出すので、足回りは出さない
+NO_IMU = PythonExpression(["'", LaunchConfiguration('imu'), "' != 'true'"])
 
 
 def _modules(context):
@@ -91,13 +96,15 @@ def generate_launch_description():
         DeclareLaunchArgument('start', default_value=''),
         DeclareLaunchArgument('nav', default_value='false'),
         DeclareLaunchArgument('amcl', default_value='false'),
+        DeclareLaunchArgument('imu', default_value='false'),
 
         DeclareLaunchArgument(
             'can_interface', default_value=EnvironmentVariable('STM_INTERFACE', default_value='')),
 
         # 足回りの計算(/cmd_vel → 各モジュール、各モジュール → /odom)
         Node(package='swerve_drive', executable='swerve_node', name='swerve_drive',
-             parameters=[swerve_config, *override_params('swerve_drive')], output='screen'),
+             parameters=[swerve_config, *override_params('swerve_drive'),
+                         {'publish_tf': NO_IMU}], output='screen'),
 
         # 実機のふり / 実機とつなぐ
         OpaqueFunction(function=_modules),

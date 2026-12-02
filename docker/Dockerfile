@@ -71,6 +71,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-${ROS_DISTRO}-slam-toolbox \
     && rm -rf /var/lib/apt/lists/*
 
+# IMU とオドメトリを合わせる(robot_nav の imu.launch.py。./sim.sh imu、実機は imu:=true のときだけ使う)。
+# 上の大きい層を入れ直さなくて済むように、別の層にする
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ros-${ROS_DISTRO}-robot-localization \
+    && rm -rf /var/lib/apt/lists/*
+
 # 音を鳴らす(隠し機能 ros2_ws/egg/egg.bash で、動画の音声を ffplay で流す)。最後の行は、その隠しコマンドを bash に読み込ませる
 #   PC のスピーカーへは、compose.yaml の PULSE_SERVER で WSLg / PipeWire(Fedora)に送る
 #   pulseaudio-utils … 音が出るかの確認用(pactl info、paplay)

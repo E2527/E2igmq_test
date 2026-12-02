@@ -303,4 +303,4 @@ STM32 のギア比・エンコーダのカウント数・モーターの上限�
 
 - **STM32 側**:差動ミキシングと向きの制御は `firmware/motor_node_f303k8`(`APP=swerve`)にあります。絶対角度センサーを付けたら、`app_swerve.c` の `update_module_angle()` を書き換えます。
 - **自動操縦**:`robot_nav`(Nav2)で、シミュレーションでは試せます。実機で試す・Pi で動かすのはこれから。
-- **オドメトリの精度**:タイヤが滑るとずれるので、IMU を足して robot_localization で合成します(そのときは `publish_tf: false`)。
+- **オドメトリの精度**:タイヤが滑るとずれるので、IMU を足して robot_localization で合成できます(`./sim.sh imu`、実機は `imu:=true`。`publish_tf: false` は起動ファイルが自動でやる。[robot_nav の README](../robot_nav/README.md) の「IMU」)。

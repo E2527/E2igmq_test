@@ -6,6 +6,7 @@
                   /cmd_vel に出す。手で操縦する方が優先
     自分の位置を合わせる(amcl のとき)… robot_nav の localization.launch.py(AMCL。LiDAR で地図とのずれを直す)
     自動操縦(nav のとき)… robot_nav の nav.launch.py(Nav2)
+    IMU とオドメトリを合わせる(imu のとき)… robot_nav の imu.launch.py(robot_localization の EKF)
     操縦と表示 … teleop.launch.py(ロボットコンソール / シミュレーター、ゲームパッド)
 
 引数は swerve.launch.py の説明を見る。
@@ -45,11 +46,13 @@ def generate_launch_description():
         DeclareLaunchArgument('start', default_value=''),
         DeclareLaunchArgument('nav', default_value='false'),
         DeclareLaunchArgument('amcl', default_value='false'),
+        DeclareLaunchArgument('imu', default_value='false'),
 
         # シミュレーションの世界(sim のとき)。AMCL を使うときは、map → odom を AMCL にまかせる
         _include('field_map', 'sim_world.launch.py',
                  {'field': field, 'lidar': LaunchConfiguration('lidar'),
-                  'start': LaunchConfiguration('start'), 'publish_map_to_odom': _not('amcl')},
+                  'start': LaunchConfiguration('start'), 'imu': LaunchConfiguration('imu'),
+                  'publish_map_to_odom': _not('amcl')},
                  IfCondition(sim)),
 
         # 手で操縦する指令と、自動操縦の指令をまとめる(手で操縦する方が優先)
@@ -62,6 +65,9 @@ def generate_launch_description():
         # 自分の位置を合わせる(AMCL)。シミュレーションでは、地図のノードは上の世界が起動している
         _include('robot_nav', 'localization.launch.py',
                  {'field': field, 'map': _not('sim'), 'amcl': 'true'}, IfCondition(amcl)),
+        # IMU とオドメトリを合わせて odom → base_link を出す(足回りの publish_tf は起動ファイルが false にする)
+        _include('robot_nav', 'imu.launch.py', {'imu': 'true'},
+                 IfCondition(LaunchConfiguration('imu'))),
         # 自動操縦(Nav2)。地図と AMCL は上で起動する
         _include('robot_nav', 'nav.launch.py',
                  {'field': field, 'map': 'false', 'amcl': 'false'}, IfCondition(nav)),

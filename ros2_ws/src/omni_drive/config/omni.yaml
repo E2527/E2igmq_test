@@ -36,7 +36,7 @@ omni_drive:
     rate_hz: 50.0
     odom_frame: odom
     base_frame: base_link
-    publish_tf: true
+    publish_tf: true                        # odom → base_link の TF を出す(起動ファイルの imu:=true のときは、起動ファイルが false にする)
 
 # 実機なしで試すときの、STM32 のふりをするノード
 # (boards は、起動ファイルが上の device_ids から決めて渡すので、書かなくてよい)
