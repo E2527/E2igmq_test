@@ -299,6 +299,11 @@ def test_tuning_helpers():
     assert '#define APP_KP 0.02f' in text
     assert '#define APP_SWERVE_ANGLE_KP 8.0f' in text      # 8f は C では書けない
     assert 'ANGLE_KD' not in text                          # 読めなかった値は書かない
+    assert ct.store_text(None) == '保存の様子: --'
+    assert '保存した値' in ct.store_text((1.0, 0, 0.0))
+    assert 'まだ保存していません' in ct.store_text((2.0, 0, 0.0))
+    assert '止めてから' in ct.store_text((-1.0, 0, 0.0))
+    assert '古い版' in ct.store_text((0.0, 1, 0.0))         # 番号 30 を知らないファームウェア
 
 
 def test_nav_error_text():

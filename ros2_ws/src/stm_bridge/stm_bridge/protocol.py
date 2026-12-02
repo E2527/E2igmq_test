@@ -48,9 +48,20 @@ PARAMS = {
     12: ('angle_ff', '向きのフィードフォワード(0〜1)', '', 'swerve'),
     13: ('max_steer_rate', '向きを変える最大の速さ', 'rad/s', 'swerve'),
     20: ('angle', '今の向き(書くと、今の向きをその値にする)', 'rad', 'swerve'),
+    30: ('store', 'ゲインの保存(書く: 1 = フラッシュに保存、0 = 保存を消す)', '', 'all'),
 }
 PARAM_IDS = {name: pid for pid, (name, _, _, _) in PARAMS.items()}
 FIRMWARE_KINDS = {1: 'motors', 2: 'swerve'}
+
+# store(番号 30)を読んだときの値(params.h の PARAM_STORE_*)。負の値は、保存を頼んだ直後の返事だけ
+STORE_TEXT = {
+    0: 'app_config.h の値を使っています(保存していない)',
+    1: '保存した値を使っています(電源を切っても残る)',
+    2: '変えた値は、まだ保存していません(電源を切ると元にもどる)',
+    -1: 'モーターが回っているので、保存しませんでした(止めてから押してください)',
+    -2: 'フラッシュに書けませんでした',
+    -3: 'この基板は保存できません',
+}
 
 PARAM_OK, PARAM_UNKNOWN, PARAM_OUT_OF_RANGE, PARAM_READ_ONLY, PARAM_BAD_REQUEST = range(5)
 PARAM_STATUS_TEXT = {

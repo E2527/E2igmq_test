@@ -40,6 +40,54 @@ SWERVE_PARAM(angle_kd)
 SWERVE_PARAM(angle_ff)
 SWERVE_PARAM(max_steer_rate)
 
+/* ゲインの保存(param_store.h) */
+static float get_store(void *ctx)
+{
+    control_params_ctx_t *c = CTX(ctx);
+    if (c->store_result != 0.0f) {             /* 保存を頼まれた直後の返事: 失敗の理由 */
+        float result = c->store_result;
+        c->store_result = 0.0f;
+        return result;
+    }
+    if (c->storage == NULL) {
+        return PARAM_STORE_NONE;
+    }
+    uint32_t now = param_store_values_crc(c->table);
+    if (c->has_saved) {
+        return now == c->saved_crc ? PARAM_STORE_SAVED : PARAM_STORE_CHANGED;
+    }
+    return now == c->defaults_crc ? PARAM_STORE_DEFAULTS : PARAM_STORE_CHANGED;
+}
+
+static void set_store(void *ctx, float v)
+{
+    control_params_ctx_t *c = CTX(ctx);
+    if (c->storage == NULL) {
+        c->store_result = PARAM_STORE_NONE;
+        return;
+    }
+    if (!c->idle) {                             /* 書く間は制御が止まるので、回っているときは書かない */
+        c->store_result = PARAM_STORE_BUSY;
+        return;
+    }
+    if (v >= 0.5f) {
+        uint8_t buf[PARAM_STORE_BYTES];
+        uint32_t len = param_store_pack(c->table, c->defaults_crc, buf, sizeof(buf));
+        if (len == 0u || c->storage->write(c->storage->ctx, buf, len) != 0) {
+            c->store_result = PARAM_STORE_FAILED;
+            return;
+        }
+        c->has_saved = true;
+        c->saved_crc = param_store_values_crc(c->table);
+    } else {
+        if (c->storage->erase(c->storage->ctx) != 0) {
+            c->store_result = PARAM_STORE_FAILED;
+            return;
+        }
+        c->has_saved = false;
+    }
+}
+
 static float get_angle(void *ctx)
 {
     return CTX(ctx)->module->angle;
@@ -56,7 +104,8 @@ static void set_angle(void *ctx, float v)
     {PARAM_ID_SPEED_KP, 0.0f, 5.0f, get_kp, set_kp},                            \
     {PARAM_ID_SPEED_KI, 0.0f, 50.0f, get_ki, set_ki},                           \
     {PARAM_ID_SPEED_KFF, 0.0f, 1.0f, get_kff, set_kff},                         \
-    {PARAM_ID_MAX_DUTY, 0.0f, 1.0f, get_max_duty, set_max_duty}
+    {PARAM_ID_MAX_DUTY, 0.0f, 1.0f, get_max_duty, set_max_duty},                \
+    {PARAM_ID_STORE, 0.0f, 1.0f, get_store, set_store}
 
 static const param_entry_t k_motor_entries[] = {MOTOR_ENTRIES};
 
@@ -72,6 +121,7 @@ static const param_entry_t k_swerve_entries[] = {
 void control_params_init(param_table_t *table, control_params_ctx_t *ctx)
 {
     table->ctx = ctx;
+    ctx->table = table;
     if (ctx->module != NULL) {
         table->entries = k_swerve_entries;
         table->count = (uint8_t)(sizeof(k_swerve_entries) / sizeof(k_swerve_entries[0]));
@@ -79,4 +129,21 @@ void control_params_init(param_table_t *table, control_params_ctx_t *ctx)
         table->entries = k_motor_entries;
         table->count = (uint8_t)(sizeof(k_motor_entries) / sizeof(k_motor_entries[0]));
     }
+}
+
+int control_params_load(control_params_ctx_t *ctx)
+{
+    ctx->defaults_crc = param_store_values_crc(ctx->table);
+    ctx->has_saved = false;
+    ctx->store_result = 0.0f;
+    if (ctx->storage == NULL) {
+        return PARAM_STORE_EMPTY;
+    }
+    int used = param_store_load(ctx->table, ctx->defaults_crc, ctx->storage->read(ctx->storage->ctx),
+                                PARAM_STORE_BYTES);
+    if (used >= 0) {
+        ctx->has_saved = true;
+        ctx->saved_crc = param_store_values_crc(ctx->table);
+    }
+    return used;
 }

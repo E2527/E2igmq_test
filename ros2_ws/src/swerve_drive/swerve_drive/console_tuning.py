@@ -3,8 +3,9 @@
 
     1. STM32 を選んで「読み込む」… 今のゲインを STM32 から読む(ファームウェアの種類も分かる)
     2. 新しい値を入れて「送る」  … すぐに STM32 の動きが変わる(「グラフ」タブで見ながら調整する)
-    3. 良い値が見つかったら、下の「app_config.h に書く値」を app_config.h に写して、書き込み直す
-       (STM32 は RAM にだけ覚えるので、電源を切ると app_config.h の値にもどる)
+    3. 良い値が見つかったら「STM32 に保存」… STM32 のフラッシュに保存して、電源を切っても残る
+       (モーターが止まっているときだけ。チームで残すなら「app_config.h に書く値」を写して git に入れる。
+        app_config.h を書き換えて書き込み直すと、保存した値より app_config.h の値が使われる)
 
 スワーブなら「今の向きを 0(前)にする」で、モジュールを手でまっすぐ前に向けてから、向きの基準を合わせ直せる。
 
@@ -14,8 +15,8 @@ firmware/stm32_can/params.h)。シミュレーターでは ./sim.sh fw(ファー
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QGroupBox,
-                             QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea,
-                             QVBoxLayout, QWidget)
+                             QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton,
+                             QScrollArea, QVBoxLayout, QWidget)
 from stm_bridge import protocol
 
 # 調整できる番号(並べる順)と、app_config.h での名前
@@ -24,7 +25,21 @@ TUNABLE = [(1, 'APP_KP'), (2, 'APP_KI'), (3, 'APP_KFF'), (4, 'APP_MAX_DUTY'),
            (12, 'APP_SWERVE_ANGLE_FF'), (13, 'APP_SWERVE_MAX_STEER_RATE')]
 FIRMWARE_ID = protocol.PARAM_IDS['firmware']
 ANGLE_ID = protocol.PARAM_IDS['angle']
-READ_IDS = [FIRMWARE_ID] + [pid for pid, _ in TUNABLE] + [ANGLE_ID]
+STORE_ID = protocol.PARAM_IDS['store']
+READ_IDS = [FIRMWARE_ID] + [pid for pid, _ in TUNABLE] + [ANGLE_ID, STORE_ID]
+
+
+def store_text(entry):
+    """保存の様子の文(entry は (値, 結果, 何秒前)。なければ None)."""
+    if entry is None:
+        return '保存の様子: --'
+    value, status, _age = entry
+    if status == protocol.PARAM_UNKNOWN:
+        return ('保存の様子: このファームウェアは保存できません(古い版。新しいファームウェアを'
+                '書き込むと使えます)')
+    if status != protocol.PARAM_OK:
+        return '保存の様子: ' + protocol.PARAM_STATUS_TEXT.get(status, f'結果 {status}')
+    return '保存の様子: ' + protocol.STORE_TEXT.get(int(round(value)), f'{value:g}')
 
 
 def firmware_kind(values):
@@ -115,7 +130,29 @@ class TuneTab(QScrollArea):
         angle_layout.addWidget(hint)
         column.addWidget(self.angle_group)
 
-        save = QGroupBox('app_config.h に書く値(電源を切ると元にもどるので、良い値はここに写す)')
+        store = QGroupBox('STM32 に保存(電源を切っても残る)')
+        store_layout = QVBoxLayout(store)
+        self.store_label = QLabel('保存の様子: --')
+        self.store_label.setWordWrap(True)
+        store_layout.addWidget(self.store_label)
+        store_buttons = QHBoxLayout()
+        save_button = QPushButton('STM32 に保存')
+        save_button.setFocusPolicy(Qt.NoFocus)
+        save_button.clicked.connect(lambda: self.store(True))
+        store_buttons.addWidget(save_button)
+        forget = QPushButton('保存を消す(app_config.h の値にもどす)')
+        forget.setFocusPolicy(Qt.NoFocus)
+        forget.clicked.connect(lambda: self.store(False))
+        store_buttons.addWidget(forget)
+        store_layout.addLayout(store_buttons)
+        store_hint = QLabel('ロボットを止めてから押します(書く間、約 0.04 秒、モーターの制御が止まるため)。'
+                            '上の「全部に送る」なら、同じ種類の STM32 全部に保存します。'
+                            'app_config.h を書き換えて書き込み直すと、保存した値ではなく app_config.h の値になります。')
+        store_hint.setWordWrap(True)
+        store_layout.addWidget(store_hint)
+        column.addWidget(store)
+
+        save = QGroupBox('app_config.h に書く値(チームで残すなら写して git へ)')
         save_layout = QVBoxLayout(save)
         self.config = QPlainTextEdit()
         self.config.setReadOnly(True)
@@ -163,8 +200,24 @@ class TuneTab(QScrollArea):
         targets = self.targets(snap_params)
         for dev_id in targets:
             self.node.request_param(dev_id, param_id, value)
+            if param_id != STORE_ID:            # 「まだ保存していない」になったかを読み直す
+                self.node.request_param(dev_id, STORE_ID)
         name = '今の向き' if param_id == ANGLE_ID else protocol.PARAMS[param_id][1]
         self.message = f'{name} = {value:g} を ' + '、'.join(f'stm{i}' for i in targets) + ' に送りました'
+        return targets
+
+    def store(self, save):
+        """今のゲインを STM32 のフラッシュに保存する(save が False なら、保存を消す)."""
+        if not save:
+            answer = QMessageBox.question(
+                self, '保存を消す', '保存したゲインを消しますか。\n'
+                '今の値はそのままで、次に電源を入れたときから app_config.h の値になります')
+            if answer != QMessageBox.Yes:
+                return
+        targets = self.send(STORE_ID, 1.0 if save else 0.0)
+        names = '、'.join(f'stm{i}' for i in targets)
+        self.message = (f'{names} に保存を頼みました(結果は「保存の様子」に出ます)' if save
+                        else f'{names} の保存を消すように頼みました')
 
     # ---- 表示(30 回/秒) ----
 
@@ -220,4 +273,5 @@ class TuneTab(QScrollArea):
         self.angle_group.setVisible(kind == 'swerve')
         if angle is not None and angle[1] == protocol.PARAM_OK:
             self.angle_label.setText(f'今の向き: {angle[0]:+.3f} rad({angle[0] * 57.2958:+.1f}°)')
+        self.store_label.setText(store_text(values.get(STORE_ID)))
         self.config.setPlainText(config_text(values))

@@ -84,3 +84,43 @@ def test_gains_can_be_changed_over_the_link(lib):
         assert fast > slow
     finally:
         sim.close()
+
+
+def test_gains_are_saved_and_survive_a_restart(lib, tmp_path):
+    """「STM32 に保存」(番号 30)で、起動し直しても変えたゲインが残る(フラッシュの代わりのファイル)."""
+    import struct
+    path = firmware_sim.store_path(str(tmp_path / 'store'), 3)
+
+    def ask(sim, param_id, value=None):
+        req = bytes([param_id]) if value is None else struct.pack('<B3xf', param_id, value)
+        return struct.unpack('<BB2xf', sim.param(req))
+
+    sim = firmware_sim.SwerveSim(lib)
+    try:
+        assert sim.open_store(path) == -1               # まだ何も保存していない
+        default_kp = ask(sim, 10)[2]
+        assert ask(sim, 30)[2] == 0.0                   # app_config.h の値
+        ask(sim, 10, 3.0)
+        assert ask(sim, 30)[2] == 2.0                   # 変えたが、まだ保存していない
+        sim.run(1.5, 3.0, True, 0.3)                    # 回っている間は保存しない
+        assert ask(sim, 30, 1.0)[2] == -1.0
+        sim.run(1.5, 0.0, False, 0.5)                   # 止める
+        assert ask(sim, 30, 1.0) == (30, 0, 1.0)        # 保存した
+        assert os.path.exists(path)
+    finally:
+        sim.close()
+
+    sim = firmware_sim.SwerveSim(lib)                   # 電源を入れ直す
+    try:
+        assert sim.open_store(path) == 8
+        assert ask(sim, 10)[2] == 3.0 and ask(sim, 30)[2] == 1.0
+        assert ask(sim, 30, 0.0)[1] == 0                # 保存を消す
+        assert not os.path.exists(path)
+    finally:
+        sim.close()
+
+    sim = firmware_sim.SwerveSim(lib)
+    try:
+        assert sim.open_store(path) == -1 and ask(sim, 10)[2] == default_kp
+    finally:
+        sim.close()

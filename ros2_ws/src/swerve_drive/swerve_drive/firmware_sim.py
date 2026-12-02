@@ -14,6 +14,20 @@ import tempfile
 DEFAULT_FIRMWARE_DIR = '/root/firmware'     # dev コンテナでのリポジトリの firmware/
 
 
+def store_path(store_dir: str, dev_id: int) -> str:
+    """シミュレーションの STM32 の、ゲインの保存場所(フラッシュの代わりのファイル)。store_dir が空なら ''."""
+    if not store_dir:
+        return ''
+    os.makedirs(store_dir, exist_ok=True)
+    return os.path.join(store_dir, f'stm{dev_id}.bin')
+
+
+def default_store_dir() -> str:
+    """ゲインの保存場所のフォルダ(ロボットの設定のフォルダの firmware_sim/。git に入れない)."""
+    from .robot_config import config_dir
+    return os.path.join(config_dir(), 'firmware_sim')
+
+
 def build(firmware_dir: str = DEFAULT_FIRMWARE_DIR) -> ctypes.CDLL:
     """firmware_sim.c とファームウェアの部品をビルドして読み込む."""
     common = os.path.join(firmware_dir, 'stm32_can')
@@ -21,7 +35,8 @@ def build(firmware_dir: str = DEFAULT_FIRMWARE_DIR) -> ctypes.CDLL:
                os.path.join(common, 'speed_pid.c'),
                os.path.join(common, 'swerve_module.c'),
                os.path.join(common, 'params.c'),
-               os.path.join(common, 'control_params.c')]
+               os.path.join(common, 'control_params.c'),
+               os.path.join(common, 'param_store.c')]
     missing = [s for s in sources if not os.path.exists(s)]
     if missing:
         raise FileNotFoundError(
@@ -49,6 +64,8 @@ def build(firmware_dir: str = DEFAULT_FIRMWARE_DIR) -> ctypes.CDLL:
     lib.fw_destroy.argtypes = [ctypes.c_void_p]
     lib.fw_param.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int,
                              ctypes.POINTER(ctypes.c_uint8)]
+    lib.fw_store_open.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+    lib.fw_store_open.restype = ctypes.c_int
     return lib
 
 
@@ -67,6 +84,15 @@ class _Sim:
         reply = (ctypes.c_uint8 * 8)()
         self._lib.fw_param(self._handle, bytes(request), len(request), reply)
         return bytes(reply)
+
+    def open_store(self, path: str = '') -> int:
+        """
+        ゲインの保存場所(本物のフラッシュの代わり)をファイル path にして、保存したゲインがあれば使う.
+
+        起動し直しても、「調整」タブで保存したゲインが残る。path が空なら、メモリにだけ保存する。
+        使った値の数(0 以上)か、-1(保存していない)/ -2(app_config.h が変わった)を返す。
+        """
+        return self._lib.fw_store_open(self._handle, path.encode())
 
     def close(self):
         if self._handle:
