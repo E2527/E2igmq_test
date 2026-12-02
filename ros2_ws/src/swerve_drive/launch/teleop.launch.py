@@ -87,7 +87,7 @@ def generate_launch_description():
                               'amcl': 'false'}.items(),
             condition=IfCondition(LaunchConfiguration('nav'))),
 
-        Node(package='rviz2', executable='rviz2', name='rviz2',
+        Node(package='rviz2', executable='rviz2', name='rviz2', output='screen',
              arguments=['-d', os.path.join(share, 'config', 'swerve.rviz')],
              condition=IfCondition(LaunchConfiguration('rviz'))),
     ])
