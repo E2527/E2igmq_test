@@ -34,6 +34,10 @@ from visualization_msgs.msg import Marker, MarkerArray
 
 from .kinematics import integrate_pose, OmniKinematics, Wheel
 
+# /odom の速さのばらつき(標準偏差)。前後・左右 [m/s] と、回る速さ [rad/s]
+ODOM_SPEED_STD = 0.05
+ODOM_TURN_STD = 0.2
+
 
 class OmniNode(Node):
 
@@ -225,6 +229,10 @@ class OmniNode(Node):
         odom.pose.pose.orientation.z = qz
         odom.pose.pose.orientation.w = qw
         odom.twist.twist.linear.x, odom.twist.twist.linear.y, odom.twist.twist.angular.z = body
+        # 速さのばらつき(robot_localization で IMU と合わせるとき、どちらをどれだけ信じるかに使う。
+        # 回る速さはタイヤが滑るとずれやすいので大きめ = IMU の方を信じる)
+        odom.twist.covariance[0] = odom.twist.covariance[7] = ODOM_SPEED_STD ** 2
+        odom.twist.covariance[35] = ODOM_TURN_STD ** 2
         self.odom_pub.publish(odom)
 
         if self.tf is not None:

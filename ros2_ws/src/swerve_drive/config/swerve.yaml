@@ -27,7 +27,10 @@ swerve_drive:
     rate_hz: 50.0                           # 指令を出す周期
     odom_frame: odom
     base_frame: base_link
-    publish_tf: true                        # odom → base_link の TF を出す(robot_localization を使うときは false)
+    publish_tf: true                        # odom → base_link の TF を出す(IMU を使うときは、起動ファイルが false にする)
+    # IMU(ジャイロ)をオドメトリと合わせる(robot_nav の README の「IMU」)。起動ファイルが読む。
+    # drive_setup の「IMU を使う」でも変えられる。./sim.sh imu か、起動ファイルの imu:=true/false が優先
+    use_imu: false
 
 # 実機なしで試すときの、モジュールのふりをするノード
 # (device_ids は、起動ファイルが上の swerve_drive の device_ids を渡すので、書かなくてよい)

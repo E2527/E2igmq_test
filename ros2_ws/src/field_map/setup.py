@@ -34,6 +34,7 @@ setup(
             'field_editor = field_map.field_editor:main',
             'fake_lidar = field_map.fake_lidar:main',
             'sim_world_node = field_map.sim_world_node:main',
+            'fake_imu = field_map.fake_imu:main',
         ],
     },
 )

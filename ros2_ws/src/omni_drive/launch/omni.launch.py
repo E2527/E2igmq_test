@@ -21,6 +21,8 @@
     lidar         … true(sim のとき): シミュレーション用の LiDAR で /scan を出す
     nav           … true: 自動操縦(Nav2。robot_nav)も起動する(今はシミュレーション用。./sim.sh omni nav)
     amcl          … true: AMCL で、LiDAR と地図を重ねて自分の位置を直す(robot_nav)
+    imu           … true: IMU(ジャイロ)とオドメトリを合わせる(swerve.launch.py の imu と同じ。
+                    書かなければ omni.yaml の use_imu で決める)
     can_interface … stm_bridge の通信の線(can0 / serial:/dev/ttyACM0)。
                     指定しなければ環境変数 STM_INTERFACE、それもなければ bridge.yaml の値
 
@@ -32,16 +34,19 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
+from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction,
+                            SetLaunchConfiguration)
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import EnvironmentVariable, LaunchConfiguration
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from swerve_drive.robot_config import override_params
 import yaml
 
 # drive_common.launch.py にそのまま渡す引数
-COMMON_ARGS = ('sim', 'console', 'joy', 'field', 'lidar', 'start', 'nav', 'amcl')
+COMMON_ARGS = ('sim', 'console', 'joy', 'field', 'lidar', 'start', 'nav', 'amcl', 'imu')
+# IMU を使う(imu:=true)ときは、odom → base_link を robot_localization が出すので、足回りは出さない
+NO_IMU = PythonExpression(["'", LaunchConfiguration('imu'), "' != 'true'"])
 
 
 def _boards(context):
@@ -71,6 +76,21 @@ def _boards(context):
                  output='screen')]
 
 
+def _resolve_imu(context):
+    """
+    引数の imu が true / false でなければ(auto)、omni.yaml の use_imu で決める.
+
+    drive_setup の「IMU を使う」は use_imu を書き換える。./sim.sh imu や imu:=true が優先。
+    """
+    value = LaunchConfiguration('imu').perform(context).strip().lower()
+    if value not in ('true', 'false'):
+        config = os.path.join(get_package_share_directory('omni_drive'), 'config', 'omni.yaml')
+        with open(config, encoding='utf-8') as f:
+            params = yaml.safe_load(f)['omni_drive']['ros__parameters']
+        value = 'true' if params.get('use_imu') is True else 'false'
+    return [SetLaunchConfiguration('imu', value)]
+
+
 def generate_launch_description():
     share = get_package_share_directory('omni_drive')
     config = os.path.join(share, 'config', 'omni.yaml')
@@ -86,13 +106,16 @@ def generate_launch_description():
         DeclareLaunchArgument('start', default_value=''),
         DeclareLaunchArgument('nav', default_value='false'),
         DeclareLaunchArgument('amcl', default_value='false'),
+        DeclareLaunchArgument('imu', default_value='auto'),
+        OpaqueFunction(function=_resolve_imu),     # 下で imu を使うより前に決める
 
         DeclareLaunchArgument(
             'can_interface', default_value=EnvironmentVariable('STM_INTERFACE', default_value='')),
 
         # 足回りの計算(/cmd_vel → 各ホイール、各ホイール → /odom)
         Node(package='omni_drive', executable='omni_node', name='omni_drive',
-             parameters=[config, *override_params('omni_drive')], output='screen'),
+             parameters=[config, *override_params('omni_drive'),
+                         {'publish_tf': NO_IMU}], output='screen'),
 
         # 実機のふり / 実機とつなぐ
         OpaqueFunction(function=_boards),

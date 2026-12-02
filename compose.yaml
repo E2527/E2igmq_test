@@ -79,7 +79,9 @@ services:
     network_mode: host
     ipc: host
     restart: unless-stopped
-    command: ros2 launch ${DRIVE:-swerve}_drive ${DRIVE:-swerve}.launch.py
+    # IMU を使うかは swerve.yaml / omni.yaml の use_imu(drive_setup の「IMU を使う」)。IMU=true / false が優先
+    # (IMU のドライバーも起動しておく。ros2_ws/src/robot_nav/README.md の「IMU」)
+    command: ros2 launch ${DRIVE:-swerve}_drive ${DRIVE:-swerve}.launch.py imu:=${IMU:-auto}
     environment:
       <<: *ros-network
       STM_INTERFACE: ${STM_INTERFACE:-}         # 空なら bridge.yaml の can_interface(can0)

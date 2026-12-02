@@ -25,6 +25,7 @@ YAML = """swerve_drive:
     module_y:     [0.25, -0.25, 0.25, -0.25]  # 左
     wheel_radius: 0.05                      # 半径
     max_wheel_speed: 12.0
+    use_imu: false                          # IMU
 fake_modules:
   ros__parameters:
     steer_speed: 6.0
@@ -115,3 +116,10 @@ def test_check_modules_finds_problems():
     assert sf.check_modules(['a', 'b'], [0, 256], [0.1, -0.1], [0.0, 0.0])  # ID の範囲
     assert sf.check_modules(['左', 'b c'], [1, 2], [0.1, -0.1], [0.0, 0.0])  # 名前の文字
     assert sf.check_modules(['a', 'b'], [1, 2], [0.1, 0.1], [0.0, 0.0])     # 同じ位置
+
+
+def test_yaml_bool_roundtrip():
+    assert sf.read_yaml_values(YAML)['use_imu'] is False
+    text = sf.write_yaml_values(YAML, {'use_imu': True})
+    assert '    use_imu: true                           # IMU\n' in text
+    assert sf.read_yaml_values(text)['use_imu'] is True

@@ -25,6 +25,10 @@
     nav           … true: 自動操縦(Nav2。robot_nav)も起動する(今はシミュレーション用。./sim.sh nav)
     amcl          … true: AMCL で、LiDAR と地図を重ねて自分の位置を直す(robot_nav。今はシミュレーション用)。
                     false: シミュレーションでは、置き直した位置からオドメトリのまま(ずれは直らない)
+    imu           … auto(書かないとき): swerve.yaml の use_imu(drive_setup の「IMU を使う」)で決める。
+                    true: IMU(ジャイロ)とオドメトリを合わせる(robot_nav の imu.launch.py。robot_localization)。
+                    sim のときはシミュレーション用の IMU も起動する。実機では IMU のドライバーを別に起動して
+                    /imu を出す。odom → base_link はこちらが出すので、足回りの publish_tf は false になる
     can_interface … stm_bridge の通信の線(can0 / serial:/dev/ttyACM0)。
                     指定しなければ環境変数 STM_INTERFACE、それもなければ bridge.yaml の値
 
@@ -37,16 +41,19 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
+from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction,
+                            SetLaunchConfiguration)
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import EnvironmentVariable, LaunchConfiguration
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from swerve_drive.robot_config import override_params
 import yaml
 
 # drive_common.launch.py にそのまま渡す引数
-COMMON_ARGS = ('sim', 'console', 'joy', 'field', 'lidar', 'start', 'nav', 'amcl')
+COMMON_ARGS = ('sim', 'console', 'joy', 'field', 'lidar', 'start', 'nav', 'amcl', 'imu')
+# IMU を使う(imu:=true)ときは、odom → base_link を robot_localization が出すので、足回りは出さない
+NO_IMU = PythonExpression(["'", LaunchConfiguration('imu'), "' != 'true'"])
 
 
 def _modules(context):
@@ -75,6 +82,21 @@ def _modules(context):
                  output='screen')]
 
 
+def _resolve_imu(context):
+    """
+    引数の imu が true / false でなければ(auto)、swerve.yaml の use_imu で決める.
+
+    drive_setup の「IMU を使う」は use_imu を書き換える。./sim.sh imu や imu:=true が優先。
+    """
+    value = LaunchConfiguration('imu').perform(context).strip().lower()
+    if value not in ('true', 'false'):
+        config = os.path.join(get_package_share_directory('swerve_drive'), 'config', 'swerve.yaml')
+        with open(config, encoding='utf-8') as f:
+            params = yaml.safe_load(f)['swerve_drive']['ros__parameters']
+        value = 'true' if params.get('use_imu') is True else 'false'
+    return [SetLaunchConfiguration('imu', value)]
+
+
 def generate_launch_description():
     share = get_package_share_directory('swerve_drive')
     swerve_config = os.path.join(share, 'config', 'swerve.yaml')
@@ -91,13 +113,16 @@ def generate_launch_description():
         DeclareLaunchArgument('start', default_value=''),
         DeclareLaunchArgument('nav', default_value='false'),
         DeclareLaunchArgument('amcl', default_value='false'),
+        DeclareLaunchArgument('imu', default_value='auto'),
+        OpaqueFunction(function=_resolve_imu),     # 下で imu を使うより前に決める
 
         DeclareLaunchArgument(
             'can_interface', default_value=EnvironmentVariable('STM_INTERFACE', default_value='')),
 
         # 足回りの計算(/cmd_vel → 各モジュール、各モジュール → /odom)
         Node(package='swerve_drive', executable='swerve_node', name='swerve_drive',
-             parameters=[swerve_config, *override_params('swerve_drive')], output='screen'),
+             parameters=[swerve_config, *override_params('swerve_drive'),
+                         {'publish_tf': NO_IMU}], output='screen'),
 
         # 実機のふり / 実機とつなぐ
         OpaqueFunction(function=_modules),
