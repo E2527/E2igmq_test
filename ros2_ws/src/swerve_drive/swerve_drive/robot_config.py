@@ -61,6 +61,12 @@ SETTINGS = {
         Setting('can_interface', '通信の線(can0 / serial:/dev/ttyACM0)', live=False),
         Setting('rate_hz', '指令を送る回数', '回/秒', live=False),
     ]),
+    'battery_monitor': ('バッテリー', 'ロボット', [
+        Setting('cells', '電池のセルの数(LiPo 6S なら 6。電池を変えたら合わせる)', 'セル'),
+        Setting('warn_per_cell', '1 セルがこの電圧以下で「注意」', 'V'),
+        Setting('error_per_cell', '1 セルがこの電圧以下で「エラー」(LiPo はこれより下げると傷む)', 'V'),
+        Setting('timeout_s', '電圧がこの時間届かなければ「注意」', 's'),
+    ]),
     'cmd_vel_mux': ('指令のまとめ役', 'ロボット', [
         Setting('teleop_timeout_s', '手の操縦をやめてから、自動操縦にもどるまで', 's'),
         Setting('nav_timeout_s', '自動操縦の指令がこの時間来なければ、通さない', 's'),
@@ -87,7 +93,7 @@ SETTINGS = {
 }
 
 # config_store ごとに、どのノードの設定を保存するか(そのノードと同じ機械で動かす)
-ROBOT_NODES = ['swerve_drive', 'omni_drive', 'stm_bridge', 'cmd_vel_mux']
+ROBOT_NODES = ['swerve_drive', 'omni_drive', 'stm_bridge', 'cmd_vel_mux', 'battery_monitor']
 GAMEPAD_NODES = ['teleop_twist_joy_node', 'joy_node']
 
 # std_msgs/String の JSON {"action": "save" / "reset", "node": ノードの名前}

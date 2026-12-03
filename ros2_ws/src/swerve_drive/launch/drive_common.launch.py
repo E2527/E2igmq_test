@@ -2,6 +2,7 @@
 スワーブとオムニで共通の部分(swerve.launch.py / omni.launch.py が読み込む).
 
     シミュレーションの世界(sim のとき)… フィールドの地図、シミュレーション用の LiDAR、本当の位置
+    battery_monitor … バッテリーの電圧を見て、低くなったら知らせる
     cmd_vel_mux … 手で操縦する指令(cmd_vel_teleop)と自動操縦の指令(cmd_vel_nav)をまとめて
                   /cmd_vel に出す。手で操縦する方が優先
     自分の位置を合わせる(amcl のとき)… robot_nav の localization.launch.py(AMCL。LiDAR で地図とのずれを直す)
@@ -58,6 +59,9 @@ def generate_launch_description():
         # 手で操縦する指令と、自動操縦の指令をまとめる(手で操縦する方が優先)
         Node(package='swerve_drive', executable='cmd_vel_mux', name='cmd_vel_mux',
              parameters=override_params('cmd_vel_mux'), output='screen'),
+        # バッテリーの電圧(battery)を見て、低ければ /diagnostics で知らせる(電圧が届かなければ何もしない)
+        Node(package='swerve_drive', executable='battery_monitor', name='battery_monitor',
+             parameters=override_params('battery_monitor'), output='screen'),
         # ロボットコンソールの「設定」タブで変えた設定を、この機械に保存する(足回りと同じ機械で)
         Node(package='swerve_drive', executable='config_store', name='config_store_robot',
              parameters=[{'nodes': ROBOT_NODES}], output='screen'),

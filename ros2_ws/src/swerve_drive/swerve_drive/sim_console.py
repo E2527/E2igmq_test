@@ -8,10 +8,11 @@
     ロボットを置く … 地図をクリック(ドラッグで向き)、またはフィールドのスタート位置のボタン
     障害物を置く   … 地図をクリック。シミュレーション用の LiDAR に映る(地図には入らない)
     わざと故障させる … STM32 を止める / 状態に NaN / 通信を落とす / タイヤの滑り / 向きのずれ /
-                     LiDAR のばらつき
+                     LiDAR のばらつき / バッテリーの電圧
     ずれ           … 本当の位置(灰色の三角)と、オドメトリから見た位置のずれ
 
-出すもの: /sim/teleport(置き直し)、/sim/obstacles(障害物)、/sim/faults(故障)
+出すもの: /sim/teleport(置き直し)、/sim/obstacles(障害物)、/sim/faults(故障)、
+          battery(バッテリーの電圧のふり。battery_monitor が見る)
 見るもの: /sim/truth(本当の位置)、/sim/start_poses(スタート位置)
 シミュレーションの世界は field_map の sim_world_node / fake_lidar、STM32 のふりは fake_modules など。
 
@@ -27,12 +28,15 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (QCheckBox, QDoubleSpinBox, QFormLayout, QGridLayout, QGroupBox,
                              QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget)
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from sensor_msgs.msg import BatteryState
 from std_msgs.msg import String
 
 from . import console_theme as th
 from . import robot_console as rc
 from . import sim_faults as sf
 
+# バッテリーの電圧のふりの初めの値 [V](LiPo 6S を 1 セル 4.0 V まで使ったくらい)
+BATTERY_START_V = 24.0
 LATCHED = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                      durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
@@ -46,6 +50,7 @@ class SimulatorNode(rc.ConsoleNode):
         self.teleport_pub = self.create_publisher(PoseStamped, '/sim/teleport', 10)
         self.faults_pub = self.create_publisher(String, sf.FAULT_TOPIC, LATCHED)
         self.obstacles_pub = self.create_publisher(String, '/sim/obstacles', LATCHED)
+        self.battery_pub = self.create_publisher(BatteryState, 'battery', 10)
         self.create_subscription(PoseStamped, '/sim/truth', self.on_truth, 10)
         self.create_subscription(String, '/sim/start_poses', self.on_start_poses, LATCHED)
 
@@ -69,6 +74,14 @@ class SimulatorNode(rc.ConsoleNode):
         msg.pose.position.x, msg.pose.position.y = float(x), float(y)
         msg.pose.orientation.z, msg.pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
         self.teleport_pub.publish(msg)
+
+    def publish_battery(self, voltage):
+        """バッテリーの電圧のふり(実機では、電圧を測る部品のノードが出す)."""
+        msg = BatteryState()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.voltage = float(voltage)
+        msg.present = True
+        self.battery_pub.publish(msg)
 
     def publish_faults(self, faults):
         self.faults_pub.publish(String(data=sf.dump_faults(faults)))
@@ -160,6 +173,16 @@ class SimulatorWindow(rc.ConsoleWindow):
         reset.clicked.connect(self.reset_faults)
         fault_layout.addWidget(reset)
         column.addWidget(faults)
+
+        power = QGroupBox('バッテリー(電圧を変えて、注意・エラーが出るか試す)')
+        power_form = QFormLayout(power)
+        self.battery_on = QCheckBox('電圧を送る(外すと「届いていない」を試せる)')
+        self.battery_on.setChecked(True)
+        power_form.addRow(self.battery_on)
+        self.battery_v = self.spin(0, 60, BATTERY_START_V, 0.2, ' V', decimals=1)
+        power_form.addRow('電圧', self.battery_v)
+        column.addWidget(power)
+        self.battery_sent = 0.0
         column.addStretch(1)
 
         scroll = QScrollArea()
@@ -269,6 +292,10 @@ class SimulatorWindow(rc.ConsoleWindow):
     # ---- 表示 ----
 
     def on_refresh(self, snap):
+        now = time.monotonic()
+        if self.battery_on.isChecked() and now - self.battery_sent >= 1.0:
+            self.battery_sent = now
+            self.node.publish_battery(self.battery_v.value())
         self.update_fault_rows(snap)
         self.update_pose_buttons()
         if snap.truth is not None:
