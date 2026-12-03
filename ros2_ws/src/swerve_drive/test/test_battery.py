@@ -1,6 +1,6 @@
+import pytest
 from swerve_drive import battery
 from swerve_drive.console_state import ERROR, OK, WARN
-import pytest
 
 
 def test_percent_from_cell_voltage():
