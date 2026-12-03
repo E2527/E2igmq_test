@@ -68,6 +68,7 @@ from std_msgs.msg import Bool, Float32MultiArray, String
 from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import MarkerArray
 
+from . import battery
 from . import console_match
 from . import console_settings
 from . import console_state as cs
@@ -708,6 +709,11 @@ class ConsoleWindow(QMainWindow):
         bar.addWidget(QLabel(' 足回り '))
         bar.addWidget(self.drive_label)
         bar.addSeparator()
+        self.battery_label = QLabel('--')
+        self.battery_label.setToolTip('バッテリーの電圧(battery_monitor)。測る部品がなければ --')
+        bar.addWidget(QLabel(' 電池 '))
+        bar.addWidget(self.battery_label)
+        bar.addSeparator()
         # 試合: 赤 / 青、スタート位置に合わせる、残り時間、開始 / 止める、リセット(console_match.py)
         self.match_bar = console_match.MatchBar()
         self.match_bar.startPoseRequested.connect(self.go_to_start)
@@ -1106,10 +1112,19 @@ class ConsoleWindow(QMainWindow):
             f'x {x:+.2f} m    y {y:+.2f} m    向き {math.degrees(yaw):+.0f}°    速さ {speed}')
 
     def update_header(self, snap):
-        key = (snap.level, snap.summary, snap.stopped, snap.drive)
+        power = next(((r.level, r.message) for r in snap.rows if r.name == battery.DIAG_NAME),
+                     None)
+        key = (snap.level, snap.summary, snap.stopped, snap.drive, power)
         if key == self.header_key:      # 変わったときだけ作り直す
             return
         self.header_key = key
+        if power is None:
+            self.battery_label.setText('--')
+            self.battery_label.setStyleSheet(f'color: {th.DIM};')
+        else:
+            self.battery_label.setText(battery.short_text(*power))
+            color = th.LEVEL_COLOR[power[0]]
+            self.battery_label.setStyleSheet(f'color: {color}; font-weight: bold;')
         hex_color = th.LEVEL_COLOR[snap.level]
         self.pill.setText(f'●  {snap.summary}')
         self.pill.setStyleSheet(f'color: {hex_color}; font-weight: bold;')

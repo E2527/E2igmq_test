@@ -34,6 +34,7 @@ setup(
             'robot_console = swerve_drive.robot_console:main',
             'simulator = swerve_drive.sim_console:main',
             'cmd_vel_mux = swerve_drive.cmd_vel_mux:main',
+            'battery_monitor = swerve_drive.battery_monitor:main',
             'config_store = swerve_drive.config_store:main',
             'drive_setup = swerve_drive.drive_setup:main',
             'ascii_player = swerve_drive.ascii_player:main',
