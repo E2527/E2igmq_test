@@ -327,7 +327,7 @@ class ConsoleState:
                 self._stop_reported = reported == 'true'
                 self._stop_reported_time = now
             text = '   '.join(f'{k} {v}' for k, v in values.items())
-            self._items[name] = (now, int(level), message, text)
+            self._items[name] = (now, int(level), DIAG_TEXT.get(message.strip(), message), text)
 
     def set_stop(self, stop, now):
         """停止ボタンを押した(このコンソールから、またはほかのコンソールから)."""
@@ -576,6 +576,15 @@ class ConsoleState:
         if not snap.rows:
             return STALE, 'ロボットからの知らせを待っています'
         return OK, 'すべて OK'
+
+
+# ほかのパッケージが英語で出す /diagnostics の文の訳(robot_localization の EKF。IMU を使うとき)
+DIAG_TEXT = {
+    'No events recorded.': '問題なし(IMU とオドメトリを合わせています)',
+    'Desired frequency met': '決まった回数で出ています',
+    'Frequency too low.': '出す回数が少なすぎます(PC が忙しいか、センサーが届いていない)',
+    'Frequency too high.': '出す回数が多すぎます',
+}
 
 
 # Nav2 の失敗の番号(nav2_msgs の ComputePathToPose / FollowPath の error_code)の意味

@@ -312,3 +312,11 @@ def test_nav_error_text():
     assert cs.nav_error_text(205, 'Start occupied').endswith('Start occupied')
     assert cs.nav_error_text(299).startswith('道が見つかりませんでした')      # 知らない番号
     assert cs.nav_error_text(0) == '道が見つからないか、行き詰まりました'
+
+
+def test_english_diagnostics_are_translated():
+    s = cs.ConsoleState()
+    s.on_diagnostic('ekf_filter_node: Filter diagnostic updater', cs.OK, 'No events recorded.', {},
+                    now=0.0)
+    row = s.snapshot(0.1).rows[0]
+    assert row.message.startswith('問題なし') and row.level == cs.OK
