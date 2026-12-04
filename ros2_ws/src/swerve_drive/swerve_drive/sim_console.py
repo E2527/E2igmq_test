@@ -10,6 +10,8 @@
     わざと故障させる … STM32 を止める / 状態に NaN / 通信を落とす / タイヤの滑り / 向きのずれ /
                      LiDAR のばらつき / バッテリーの電圧
     ずれ           … 本当の位置(灰色の三角)と、オドメトリから見た位置のずれ
+    動作チェック   … 自動操縦の 16 ケース(robot_nav の README)を自動で走らせて、合格・不合格を出す
+                     (nav_check.py。./sim.sh nav check なら、開いたらすぐ始める)
 
 出すもの: /sim/teleport(置き直し)、/sim/obstacles(障害物)、/sim/faults(故障)、
           battery(バッテリーの電圧のふり。battery_monitor が見る)
@@ -21,20 +23,29 @@
 
 import json
 import math
+import os
 import time
 
 from geometry_msgs.msg import PoseStamped
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import (QCheckBox, QDoubleSpinBox, QFormLayout, QGridLayout, QGroupBox,
-                             QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget)
+from PyQt5.QtGui import QColor
+from PyQt5.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox,
+                             QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView,
+                             QLabel, QPushButton, QScrollArea, QTableWidget, QTableWidgetItem,
+                             QVBoxLayout, QWidget)
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import BatteryState
 from std_msgs.msg import String
 
 from . import console_theme as th
+from . import nav_check as nc
 from . import robot_console as rc
+from . import routes as rt
 from . import sim_faults as sf
 
+# 動作チェックの結果を保存するところ(環境変数 CHECK_DIR で変えられる)
+CHECK_DIR = os.path.expanduser('~/ros2_ws/check_results')
+CHECK_AUTO_DELAY_S = 5.0    # ./sim.sh nav check: 自動操縦が起動してから、これだけ待って始める
 # バッテリーの電圧のふりの初めの値 [V](LiPo 6S を 1 セル 4.0 V まで使ったくらい)
 BATTERY_START_V = 24.0
 LATCHED = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
@@ -100,6 +111,9 @@ class SimulatorWindow(rc.ConsoleWindow):
         self.obstacles = []
         self.fault_boxes = {}       # (ID, 'dead' / 'nan') → チェックボックス
         self.pose_buttons = {}      # スタート位置の名前 → ボタン
+        self.checker = nc.CheckRunner(load_route=load_saved_route)
+        self.check_auto = os.environ.get('SIM_CHECK') == '1'    # ./sim.sh nav check
+        self.nav_ready_since = None
         super().__init__(node)
         self.trail.pointPicked.connect(self.on_point_picked)
         self.send_faults()          # 起動したときは故障なし(前に残っていた設定を消す)
@@ -183,6 +197,7 @@ class SimulatorWindow(rc.ConsoleWindow):
         power_form.addRow('電圧', self.battery_v)
         column.addWidget(power)
         self.battery_sent = 0.0
+        column.addWidget(self.make_check_group())
         column.addStretch(1)
 
         scroll = QScrollArea()
@@ -191,6 +206,42 @@ class SimulatorWindow(rc.ConsoleWindow):
         scroll.setFocusPolicy(Qt.NoFocus)
         tabs.addTab(scroll, 'シミュレーション')
         tabs.setCurrentWidget(scroll)
+
+    def make_check_group(self):
+        group = QGroupBox('動作チェック(自動操縦の 16 ケースを自動で走らせる。./sim.sh nav で)')
+        layout = QVBoxLayout(group)
+        top = QHBoxLayout()
+        self.check_choice = QComboBox()
+        self.check_choice.setFocusPolicy(Qt.NoFocus)
+        self.check_choice.addItem('全部(1〜16)')
+        for case in nc.CASES:
+            self.check_choice.addItem(f'{case.number}. {case.name}')
+        top.addWidget(self.check_choice, 1)
+        start = QPushButton('▶ チェック開始')
+        start.setFocusPolicy(Qt.NoFocus)
+        start.clicked.connect(self.start_check)
+        top.addWidget(start)
+        stop = QPushButton('■ 止める')
+        stop.setFocusPolicy(Qt.NoFocus)
+        stop.clicked.connect(self.stop_check)
+        top.addWidget(stop)
+        layout.addLayout(top)
+        self.check_label = QLabel('地図の空いている場所に置き直しながら走ります。'
+                                  '走っている間は、ロボットや地図をさわらないでください')
+        self.check_label.setWordWrap(True)
+        layout.addWidget(self.check_label)
+        self.check_table = QTableWidget(0, 5)
+        self.check_table.setHorizontalHeaderLabels(['#', 'ケース', '結果', '時間', '理由'])
+        self.check_table.verticalHeader().setVisible(False)
+        self.check_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.check_table.setFocusPolicy(Qt.NoFocus)
+        self.check_table.setMinimumHeight(220)
+        header = self.check_table.horizontalHeader()
+        for col in range(4):
+            header.setSectionResizeMode(col, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(4, QHeaderView.Stretch)
+        layout.addWidget(self.check_table)
+        return group
 
     @staticmethod
     def spin(low, high, value, step, suffix, decimals=2):
@@ -289,10 +340,98 @@ class SimulatorWindow(rc.ConsoleWindow):
             self.pose_row.addWidget(button)
             self.pose_buttons[name] = button
 
+    # ---- 動作チェック ----
+
+    def start_check(self):
+        index = self.check_choice.currentIndex()
+        cases = list(nc.CASES) if index == 0 else [nc.CASES[index - 1]]
+        self.check_table.setRowCount(0)
+        self.route_group.stop()             # 自動の手順と一緒には走らせない
+        self.checker.start(cases)
+        self.check_label.setText(f'{len(cases)} ケースを始めます')
+
+    def stop_check(self):
+        if self.checker.active:
+            self.do_check_actions(self.checker.stop())
+            self.finish_check('止めました')
+
+    def check_team(self, snap):
+        """(チーム, スタート位置 (x, y, 向き rad) か None, 赤・青の反転の向き)."""
+        info = snap.field_info or {}
+        team = self.match_bar.team
+        pose = (info.get('start_poses') or {}).get(team)
+        start = (float(pose[0]), float(pose[1]), math.radians(float(pose[2]))) if pose else None
+        return team, start, info.get('mirror', '')
+
+    def tick_check(self, now, snap):
+        if self.check_auto and not self.checker.active:
+            ready = snap.nav_ready and snap.grid is not None and snap.truth is not None
+            self.nav_ready_since = (self.nav_ready_since or now) if ready else None
+            waited = now - self.nav_ready_since if self.nav_ready_since is not None else 0.0
+            if waited > CHECK_AUTO_DELAY_S:
+                self.check_auto = False
+                self.start_check()
+        if not self.checker.active:
+            return
+        team, start, axis = self.check_team(snap)
+        self.do_check_actions(self.checker.update(now, snap, start, axis, team))
+        if self.checker.active:
+            index, count = self.checker.progress()
+            self.check_label.setText(f'{index} / {count}: {self.checker.message}')
+
+    def do_check_actions(self, actions):
+        for action in actions:
+            kind, value = action[0], action[1]
+            if kind == 'teleport':
+                self.node.teleport(*value)
+                self.after_teleport()
+                self.trail.route_preview = [s['points'] for s in self.checker.steps
+                                            if s['type'] == rt.GO]
+            elif kind == 'faults':
+                self.node.publish_faults(value)
+            elif kind == 'obstacles':
+                self.trail.obstacles = list(value)
+                self.node.publish_obstacles(value)
+            elif kind == 'go':
+                self.node.send_route(value, action[2], action[3])
+            elif kind == 'signal':
+                self.node.publish_signal(value)
+            elif kind == 'cancel':
+                self.node.cancel_goal()
+            elif kind == 'result':
+                self.add_check_row(value)
+            elif kind == 'done':
+                self.finish_check(value)
+
+    def add_check_row(self, result):
+        colors = {nc.PASS: th.GOOD, nc.FAIL: th.BAD, nc.SKIP: th.DIM}
+        row = self.check_table.rowCount()
+        self.check_table.insertRow(row)
+        for col, text in enumerate(result.row()):
+            item = QTableWidgetItem(text)
+            if col == 2:
+                item.setForeground(QColor(colors[result.result]))
+            item.setToolTip(text)
+            self.check_table.setItem(row, col, item)
+        self.check_table.scrollToBottom()
+
+    def finish_check(self, text):
+        # チェックの前の、画面の故障・障害物の設定に戻す
+        self.send_faults()
+        self.trail.obstacles = list(self.obstacles)
+        self.node.publish_obstacles(self.obstacles)
+        self.route_group.preview()
+        saved = ''
+        if self.checker.results:
+            snap = self.node.state.snapshot(time.monotonic(), with_history=False)
+            saved = save_check_report(nc.report_text(self.checker.results, snap.drive))
+        self.check_label.setText(text + (f'\n結果を保存しました: {saved}' if saved else ''))
+
     # ---- 表示 ----
 
     def on_refresh(self, snap):
         now = time.monotonic()
+        self.tick_check(now, snap)
         if self.battery_on.isChecked() and now - self.battery_sent >= 1.0:
             self.battery_sent = now
             self.node.publish_battery(self.battery_v.value())
@@ -311,6 +450,28 @@ class SimulatorWindow(rc.ConsoleWindow):
         real = any(r.name.startswith('stm_bridge') for r in snap.rows)
         self.warn_label.setText('  ⚠ 実機の stm_bridge が動いています。実機はロボットコンソールで'
                                 if real else '')
+
+
+def load_saved_route(name):
+    """「自動の手順」で保存した手順(なければ None)。動作チェックのケース 2 で使う."""
+    try:
+        with open(rt.route_path(name), encoding='utf-8') as f:
+            return rt.load_route(f.read())
+    except (OSError, rt.RouteError):
+        return None
+
+
+def save_check_report(text):
+    """動作チェックの結果をファイルに書く。書いた場所(書けなければ空)を返す."""
+    directory = os.environ.get('CHECK_DIR') or CHECK_DIR
+    path = os.path.join(directory, time.strftime('check_%Y%m%d_%H%M%S.txt'))
+    try:
+        os.makedirs(directory, exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(text)
+    except OSError:
+        return ''
+    return path
 
 
 def main():

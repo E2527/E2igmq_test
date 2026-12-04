@@ -56,6 +56,7 @@ STM32 から返ってくる実際の向きと速さから、ロボットがど�
 | `launch/drive_common.launch.py` | スワーブとオムニで共通の部分(シミュレーションの世界、`cmd_vel_mux`、自動操縦、teleop) |
 | `swerve_drive/battery_monitor.py` / `battery.py` | バッテリーの電圧を見て、低くなったら `/diagnostics` で知らせる(計算は `battery.py`、`test/test_battery.py`) |
 | `swerve_drive/cmd_vel_mux.py` / `cmd_mux.py` | 手で操縦する指令と自動操縦の指令をまとめて `/cmd_vel` に出す(手が優先。計算は `cmd_mux.py`、`test/test_cmd_mux.py`) |
+| `swerve_drive/nav_check.py` | シミュレーターの**動作チェック**(自動操縦の 16 ケースを自動で走らせて合否を出す。ROS なし、`test/test_nav_check.py`) |
 | `test/test_kinematics.py` | 計算のテスト(`colcon test` で実行される) |
 
 ## 使い方
@@ -129,6 +130,7 @@ ros2 launch swerve_drive swerve.launch.py sim:=true console:=true
 - **障害物を置く**:地図をクリックすると、円の障害物を置きます。シミュレーション用の LiDAR に映りますが、地図には入りません(相手のロボットなど、地図にない物の代わり)。
 - **わざと故障させる**:STM32 を止める / 状態に NaN を混ぜる / 状態を落とす割合 / タイヤの滑り / 向きのずれ / LiDAR のばらつき。止まる仕組みやエラーの表示、オドメトリのずれを確かめられます。
 - **ずれ**:灰色の三角がシミュレーションの「本当の位置」、黒い三角がオドメトリから見た位置です。滑りや向きのずれを入れると、オドメトリはずれていきます。シミュレーターでは AMCL が動いていて、LiDAR と地図を重ねてずれを直すので、黒い三角は灰色の三角の近くにもどります(`./sim.sh noamcl` だと直さず、離れていく。[robot_nav の README](../robot_nav/README.md#地図とのずれを直すamcl))。
+- **動作チェック**:自動操縦の 16 ケース([robot_nav の README](../robot_nav/README.md#折り返しの確認16-ケース))を自動で走らせて、合格・不合格・理由を表に出します。`./sim.sh nav` で開いて「▶ チェック開始」、または `./sim.sh check` で開いたらすぐ始まります。結果は `~/ros2_ws/check_results/` にも保存されます。
 
 シミュレーターは、実機の `stm_bridge` の知らせが届くと、道具バーに注意を出します。実機はロボットコンソールで動かしてください。
 
