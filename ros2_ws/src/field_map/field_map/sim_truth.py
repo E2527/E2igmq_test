@@ -87,6 +87,14 @@ class TruthTracker:
         self.map_from_odom = compose(target, inverse(self.odom))
         self.truth = target
 
+    def set_truth(self, truth):
+        """本当の位置を、外(Gazebo)から届いた位置にする。オドメトリが届く前なら、そこから始める."""
+        truth = (float(truth[0]), float(truth[1]), wrap(float(truth[2])))
+        if self.odom is None:
+            self.pending = truth
+            return
+        self.truth = truth
+
     def estimate(self):
         """オドメトリから見た位置(地図の座標)。届いていなければ None."""
         return None if self.odom is None else compose(self.map_from_odom, self.odom)

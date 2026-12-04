@@ -14,9 +14,12 @@
 #   ./sim.sh imu        … IMU(ジャイロ)のふりを足して、オドメトリと合わせる(robot_localization)。
 #                         タイヤが滑っても向きがずれにくい。drive_setup の「IMU を使う」に印を付けると、
 #                         imu を書かなくても使う(./sim.sh noimu で、そのときも使わない)
+#   ./sim.sh gz         … 物理と LiDAR を Gazebo(Harmonic)にまかせる(robot_gazebo)。Gazebo の 3D の画面も開く。
+#                         壁や障害物にぶつかると止まる。シミュレーター・Nav2・動作チェックは今までどおり使える
+#   ./sim.sh gznogui    … Gazebo を画面なしで動かす(軽い。LiDAR と物理だけ Gazebo)
 #   ./sim.sh check      … 自動操縦の動作チェック(16 ケース)を、開いたらすぐ始める(nav も付く)。
 #                         結果はシミュレーターの「シミュレーション」タブと ~/ros2_ws/check_results/ に出る
-#   (swerve / omni / fw / joy / rviz / nav / noamcl / imu / noimu / check は好きな順番で組み合わせられる。
+#   (swerve / omni / fw / joy / rviz / nav / noamcl / imu / noimu / check / gz は好きな順番で組み合わせられる。
 #    例: ./sim.sh omni nav、./sim.sh omni check)
 #
 # 起動する前に、変わったところだけ colcon build する(数秒)。Ctrl+C で全部止まる。
@@ -30,6 +33,8 @@ joy=false
 rviz=false
 nav=false
 amcl=true
+gazebo=false
+gazebo_gui=true
 imu=auto    # swerve.yaml / omni.yaml の use_imu(drive_setup の「IMU を使う」)で決める
 for arg in "$@"; do
     case "$arg" in
@@ -42,15 +47,22 @@ for arg in "$@"; do
         imu) imu=true ;;
         noimu) imu=false ;;
         check) nav=true; export SIM_CHECK=1 ;;
+        gz) gazebo=true ;;
+        gznogui) gazebo=true; gazebo_gui=false ;;
         amcl) amcl=true ;;    # 前の使い方(今はふつうに AMCL を使う)
         *)
-            echo "使い方: $0 [swerve|omni] [fw] [joy] [rviz] [nav] [noamcl] [imu|noimu] [check]" >&2
+            echo "使い方: $0 [swerve|omni] [fw] [joy] [rviz] [nav] [noamcl] [imu|noimu] [check] [gz|gznogui]" >&2
             exit 1
             ;;
     esac
 done
 
-colcon build --symlink-install --packages-up-to "${drive}_drive" robot_nav
+packages=("${drive}_drive" robot_nav)
+if [ "$gazebo" = true ]; then
+    packages+=(robot_gazebo)
+fi
+colcon build --symlink-install --packages-up-to "${packages[@]}"
 source install/setup.bash
 exec ros2 launch "${drive}_drive" "${drive}.launch.py" sim:=true console:=true \
-    "firmware:=$firmware" "joy:=$joy" "rviz:=$rviz" "nav:=$nav" "amcl:=$amcl" "imu:=$imu"
+    "firmware:=$firmware" "joy:=$joy" "rviz:=$rviz" "nav:=$nav" "amcl:=$amcl" "imu:=$imu" \
+    "gazebo:=$gazebo" "gazebo_gui:=$gazebo_gui"

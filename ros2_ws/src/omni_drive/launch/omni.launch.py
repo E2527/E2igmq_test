@@ -19,6 +19,8 @@
     rviz          … true: rviz2 でオドメトリと各ホイールの矢印を表示する(PC 用)
     field         … sim のときのフィールド(field_map の fields/ の名前。example)
     lidar         … true(sim のとき): シミュレーション用の LiDAR で /scan を出す
+    gazebo        … true(sim のとき): 物理と LiDAR を Gazebo(Harmonic)にまかせる(robot_gazebo。./sim.sh gz)
+    gazebo_gui    … true(gazebo のとき): Gazebo の画面も開く / false: 画面なし(軽い)
     nav           … true: 自動操縦(Nav2。robot_nav)も起動する(今はシミュレーション用。./sim.sh omni nav)
     amcl          … true: AMCL で、LiDAR と地図を重ねて自分の位置を直す(robot_nav)
     imu           … true: IMU(ジャイロ)とオドメトリを合わせる(swerve.launch.py の imu と同じ。
@@ -44,7 +46,8 @@ from swerve_drive.robot_config import override_params
 import yaml
 
 # drive_common.launch.py にそのまま渡す引数
-COMMON_ARGS = ('sim', 'console', 'joy', 'field', 'lidar', 'start', 'nav', 'amcl', 'imu')
+COMMON_ARGS = ('sim', 'console', 'joy', 'field', 'lidar', 'start', 'nav', 'amcl', 'imu',
+               'gazebo', 'gazebo_gui')
 # IMU を使う(imu:=true)ときは、odom → base_link を robot_localization が出すので、足回りは出さない
 NO_IMU = PythonExpression(["'", LaunchConfiguration('imu'), "' != 'true'"])
 
@@ -107,6 +110,8 @@ def generate_launch_description():
         DeclareLaunchArgument('nav', default_value='false'),
         DeclareLaunchArgument('amcl', default_value='false'),
         DeclareLaunchArgument('imu', default_value='auto'),
+        DeclareLaunchArgument('gazebo', default_value='false'),
+        DeclareLaunchArgument('gazebo_gui', default_value='true'),
         OpaqueFunction(function=_resolve_imu),     # 下で imu を使うより前に決める
 
         DeclareLaunchArgument(

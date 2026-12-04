@@ -14,6 +14,10 @@
     /sim/truth        … (geometry_msgs/PoseStamped)本当の位置。シミュレーション用の LiDAR とシミュレーターの画面が使う
     /sim/start_poses  … (std_msgs/String の JSON)フィールドのファイルの start_poses(赤・青のスタート位置など)
 
+Gazebo で動かすとき(./sim.sh gz)は、パラメータ truth_topic(/sim/gz_truth)に Gazebo の本当の位置が届く。
+そのときは、オドメトリから本当の位置を進める代わりに、届いた位置をそのまま本当の位置にする
+(滑りと向きのずれは robot_gazebo の gz_link が Gazebo に送る速さに足す)。
+
 自分の位置を合わせる部品(AMCL)を使うときは、map → odom は AMCL が出すので、publish_map_to_odom:=false にする。
 そのときは代わりに、置き直した位置を /initialpose(geometry_msgs/PoseWithCovarianceStamped)で AMCL に知らせる
 (AMCL が起動したときも、起動の途中で取りこぼさないように、少し間をあけて何回か知らせる)。
@@ -55,6 +59,9 @@ class SimWorld(Node):
         self.start = p('start', '').value
         self.publish_tf = p('publish_map_to_odom', True).value
         self.noise_std = p('odom_noise_std', 0.0).value     # 本当の動きに足すばらつき [m / 回]
+        truth_topic = p('truth_topic', '').value            # Gazebo の本当の位置(空なら使わない)
+        self.external_since = None      # 置き直した時刻(Gazebo の古い位置を少しの間使わない)
+        self.teleport_target = None
         self.tracker = st.TruthTracker()
         self.faults = {'slip': 0.0, 'drift_deg_s': 0.0}
         self.poses, self.poses_stamp = {}, None
@@ -70,6 +77,8 @@ class SimWorld(Node):
         self.poses_pub = self.create_publisher(String, '/sim/start_poses', LATCHED)
         self.create_subscription(Odometry, 'odom', self.on_odom, 20)
         self.create_subscription(PoseStamped, '/sim/teleport', self.on_teleport, 10)
+        if truth_topic:
+            self.create_subscription(PoseStamped, truth_topic, self.on_external_truth, 20)
         self.create_subscription(String, '/sim/faults', self.on_faults, LATCHED)
         self.send_map_to_odom()
         self.load_start_poses()
@@ -130,9 +139,22 @@ class SimWorld(Node):
                              math.radians(self.faults['drift_deg_s']), noise)
         self.send_map_to_odom()
 
+    def on_external_truth(self, msg):
+        """Gazebo の本当の位置。置き直した直後は、置き直した位置に近づくまで使わない(最大 2 秒)."""
+        pose = msg.pose
+        truth = (pose.position.x, pose.position.y, yaw_of(pose.orientation))
+        if self.teleport_target is not None:
+            tx, ty, _ = self.teleport_target
+            near = math.hypot(truth[0] - tx, truth[1] - ty) < 0.1
+            if not near and self.seconds() - self.external_since < 2.0:
+                return
+            self.teleport_target = None
+        self.tracker.set_truth(truth)
+
     def on_teleport(self, msg):
         pose = msg.pose
         target = (pose.position.x, pose.position.y, yaw_of(pose.orientation))
+        self.teleport_target, self.external_since = target, self.seconds()
         self.tracker.teleport(target)
         self.get_logger().info(f'ロボットを置き直しました: x {target[0]:+.2f} m、y {target[1]:+.2f} m、'
                                f'向き {math.degrees(target[2]):+.0f}°')

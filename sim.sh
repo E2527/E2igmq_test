@@ -11,6 +11,7 @@
 #   ./sim.sh nav        … 自動操縦(Nav2)も起動する(「自動操縦」タブで地図をクリック)
 #   ./sim.sh noamcl     … AMCL(LiDAR と地図を重ねて、ずれを定期的に直す)を使わない
 #   ./sim.sh imu        … IMU(ジャイロ)のふりを足して、オドメトリと合わせる(drive_setup の「IMU を使う」でも)
+#   ./sim.sh gz         … 物理と LiDAR を Gazebo にまかせる(3D の画面も開く。./sim.sh gznogui で画面なし)
 #   ./sim.sh check      … 自動操縦の動作チェック(16 ケース)を、開いたらすぐ自動で走らせて合否を出す
 #
 # 起動する前に、変わったところだけ colcon build する(数秒)。Ctrl+C で全部止まる。
