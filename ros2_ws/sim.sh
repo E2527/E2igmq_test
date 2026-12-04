@@ -14,7 +14,10 @@
 #   ./sim.sh imu        … IMU(ジャイロ)のふりを足して、オドメトリと合わせる(robot_localization)。
 #                         タイヤが滑っても向きがずれにくい。drive_setup の「IMU を使う」に印を付けると、
 #                         imu を書かなくても使う(./sim.sh noimu で、そのときも使わない)
-#   (swerve / omni / fw / joy / rviz / nav / noamcl / imu / noimu は好きな順番で組み合わせられる。例: ./sim.sh omni nav)
+#   ./sim.sh check      … 自動操縦の動作チェック(16 ケース)を、開いたらすぐ始める(nav も付く)。
+#                         結果はシミュレーターの「シミュレーション」タブと ~/ros2_ws/check_results/ に出る
+#   (swerve / omni / fw / joy / rviz / nav / noamcl / imu / noimu / check は好きな順番で組み合わせられる。
+#    例: ./sim.sh omni nav、./sim.sh omni check)
 #
 # 起動する前に、変わったところだけ colcon build する(数秒)。Ctrl+C で全部止まる。
 # ホストからはリポジトリの一番上の ./sim.sh(中でこれを呼ぶ)を使う。
@@ -38,9 +41,10 @@ for arg in "$@"; do
         noamcl) amcl=false ;;
         imu) imu=true ;;
         noimu) imu=false ;;
+        check) nav=true; export SIM_CHECK=1 ;;
         amcl) amcl=true ;;    # 前の使い方(今はふつうに AMCL を使う)
         *)
-            echo "使い方: $0 [swerve|omni] [fw] [joy] [rviz] [nav] [noamcl] [imu|noimu]" >&2
+            echo "使い方: $0 [swerve|omni] [fw] [joy] [rviz] [nav] [noamcl] [imu|noimu] [check]" >&2
             exit 1
             ;;
     esac

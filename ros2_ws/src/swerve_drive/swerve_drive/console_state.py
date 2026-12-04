@@ -53,8 +53,20 @@ TURN_DONE_RAD = math.radians(3.0)           # 向きがこれ以下しか違わ�
 PASS = 'pass'           # この点の PASS_RADIUS 以内まで来たら、止まらずに次の点へ
 ARRIVE = 'arrive'       # この点に着いて(Nav2 が「着いた」と言って)から、次の点へ
 PASS_RADIUS = 0.2       # 経由地点を「通った」とみなす距離 [m]
+# Nav2 が「着いた」と返しても、点からこれ以上離れていたら、着いていない(送り直す)[m]。
+# 経由地点を通り過ぎるとき、次の点を送るのと、Nav2 が前の点に着くのが重なると、
+# 新しい点に「着いた」と返ってくることがある(前の道の終わりに着いたのを、新しいゴールの結果にする)
+FALSE_SUCCESS_M = 0.6
+FALSE_SUCCESS_RETRIES = 3   # 送り直すのは、1 つの点につきこの回数まで
+
 WAYPOINTS_PASS, WAYPOINTS_STOP = 'pass', 'stop'
 WAYPOINTS_TEXT = {WAYPOINTS_PASS: '通り過ぎる(止まらない)', WAYPOINTS_STOP: '止まって通る'}
+
+
+def false_success(robot_xy, goal_xy, retries):
+    """「着いた」と返ってきたのに、まだ遠い(送り直す)なら True."""
+    gap = math.hypot(robot_xy[0] - goal_xy[0], robot_xy[1] - goal_xy[1])
+    return gap > FALSE_SUCCESS_M and retries < FALSE_SUCCESS_RETRIES
 
 
 def goal_stages(mode, points, current_yaw, stop_each=False):
