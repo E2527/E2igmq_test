@@ -271,3 +271,31 @@ def test_runner_aborts_without_nav_or_truth():
     runner.start(nc.CASES)
     actions = runner.update(1.0, world.snap)
     assert actions[-1][0] == 'done' and 'sim/truth' in actions[-1][1]
+
+
+def test_status_progress_goes_up_and_remaining_goes_down():
+    world = FakeWorld(make_grid())
+    runner = nc.CheckRunner()
+    cases = nc.CASES[:3]
+    runner.start(cases)
+    assert runner.status(0.0).text().startswith('1 / 3')
+    t, fractions, remaining = 0.0, [], []
+    while runner.active and t < 1000:
+        world.apply(runner.update(t, world.snap, team_start=(-2.0, -1.0, 0.0)))
+        world.step(0.1)
+        st = runner.status(t)
+        if runner.active:
+            fractions.append(st.fraction)
+            remaining.append(st.remaining_s)
+            assert 1 <= st.index <= 3 and st.text().count('\n') == 1
+        t += 0.1
+    assert fractions == sorted(fractions)
+    assert remaining == sorted(remaining, reverse=True)
+    assert remaining[0] == pytest.approx(sum(c.estimate_s for c in cases), abs=1.0)
+    final = runner.status(t)
+    assert final.fraction == 1.0 and final.passed + final.skipped == 3
+
+
+def test_format_duration():
+    assert nc.format_duration(42.4) == '42 秒'
+    assert nc.format_duration(130) == '2 分 10 秒'

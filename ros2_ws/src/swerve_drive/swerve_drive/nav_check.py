@@ -76,6 +76,7 @@ class Case:
     omni_only: bool = False         # オムニで動いているときだけ(ほかのケースの結果を見る)
     timeout_s: float = 60.0
     note: str = ''
+    estimate_s: float = 25.0        # だいたいかかる時間 [s](置き直す時間も入れて。残りの時間の目安に使う)
 
 
 def _corridor(length, width):
@@ -101,27 +102,71 @@ CASES = [
     Case(2, '前にバグが出た並べ方', route_file='inversion_2',
          note='「自動の手順」で inversion_2 という名前で保存しておくと走る'),
     Case(3, '折り返し 3 回', [(L, 0, 0), (0, 0, 180), (L, 0, 0), (0, 0, 180)],
-         max_reversals=4, timeout_s=90),
+         max_reversals=4, timeout_s=90, estimate_s=40),
     Case(4, '0.3 m ずれた U ターン', [(L, 0, 0), (L, 0.3, 90), (0, 0.3, 180)], max_reversals=2),
     Case(5, '折り返す点で止まらない', [(L, 0, 0), (0, 0, 180)], no_stop=True),
     Case(6, '壁ぎわの折り返し', [(1.6, 0, 0), (0, 0, 180)], near_wall=True, max_reversals=5,
-         timeout_s=90),
-    Case(7, '135° の V の字', [(1.5, 0, 0), (1.5 - 1.2 * C45, 1.2 * C45, 135)], max_reversals=2),
-    Case(8, 'L 字(折り返しなし)', [(1.5, 0, 0), (1.5, 1.2, 90)], max_reversals=0),
+         timeout_s=90, estimate_s=22),
+    Case(7, '135° の V の字', [(1.5, 0, 0), (1.5 - 1.2 * C45, 1.2 * C45, 135)], max_reversals=2,
+         estimate_s=18),
+    Case(8, 'L 字(折り返しなし)', [(1.5, 0, 0), (1.5, 1.2, 90)], max_reversals=0,
+         estimate_s=18),
     Case(9, 'ゴールの向き 90°(着いてから回る)', [(L, 0, 0), (0, 0, 90)], check_yaw=True),
     Case(9, 'ゴールの向き 90°(走りながら回る)', [(L, 0, 0), (0, 0, 90)], turn='moving',
          check_yaw=True),
     Case(10, '途中で止めて、もう一度', [(L, 0, 0), (0, 0, 180)], resend=True, max_reversals=4,
-         timeout_s=90),
+         timeout_s=90, estimate_s=32),
     Case(11, '青で走る(ケース 1 を反転)', [(L, 0, 0), (0, 0, 180)], blue=True),
-    Case(12, 'オムニで', omni_only=True, note='./sim.sh omni nav で開いて、もう一度チェックする'),
-    Case(13, 'とても短い往復(0.4 m)', [(0.4, 0, 0), (0, 0, 180)], max_reversals=2),
+    Case(12, 'オムニで', omni_only=True, note='./sim.sh omni nav で開いて、もう一度チェックする',
+         estimate_s=0),
+    Case(13, 'とても短い往復(0.4 m)', [(0.4, 0, 0), (0, 0, 180)], max_reversals=2,
+         estimate_s=12),
     Case(14, 'せまい通路(幅 + 15 cm)', [(1.8, 0, 0), (0, 0, 180)],
          obstacles=_corridor(1.8, 2 * ROBOT_RADIUS + 0.15), max_reversals=5, timeout_s=90),
     Case(15, 'タイヤの滑り 20 %', [(L, 0, 0), (0, 0, 180)], slip=0.2),
     Case(16, '折り返し点で待つ・合図', [(L, 0, 0), (0, 0, 180)],
-         steps=[[(L, 0, 0)], 2.0, 'check16', [(0, 0, 180)]]),
+         steps=[[(L, 0, 0)], 2.0, 'check16', [(0, 0, 180)]], estimate_s=28),
 ]
+
+
+@dataclass
+class CheckStatus:
+    """今どこまで進んだか(画面の進み具合の表示用)."""
+
+    index: int = 0              # 今のケースの番号(1 から。動いていなければ 0)
+    count: int = 0              # 全部のケースの数
+    case: str = ''              # 今のケースの名前(「3. 折り返し 3 回」)
+    phase: str = ''             # 今していること(置き直し中 / 走っています など)
+    case_s: float = 0.0         # 今のケースで走っている時間 [s]
+    timeout_s: float = 0.0      # 今のケースの時間切れ [s]
+    points: tuple = (0, 0)      # (通った経由地点の数, 経由地点の数)
+    fraction: float = 0.0       # 全体の進み具合(0〜1、だいたい)
+    remaining_s: float = 0.0    # 残りの時間の目安 [s]
+    passed: int = 0
+    failed: int = 0
+    skipped: int = 0
+
+    def text(self):
+        """2 行の説明."""
+        if not self.count:
+            return ''
+        line1 = (f'{self.index} / {self.count} ケース目: {self.case}  '
+                 f'(残り約 {format_duration(self.remaining_s)})')
+        line2 = self.phase
+        if self.timeout_s:
+            line2 += f' {self.case_s:.0f} 秒(最大 {self.timeout_s:.0f} 秒)'
+        if self.points[1]:
+            line2 += f'、経由地点 {self.points[0]} / {self.points[1]} を通過'
+        line2 += f'  ― ここまで 合格 {self.passed}・不合格 {self.failed}・飛ばした {self.skipped}'
+        return line1 + '\n' + line2
+
+
+def format_duration(seconds):
+    """「2 分 10 秒」「40 秒」の形."""
+    seconds = max(0, int(round(seconds)))
+    if seconds < 60:
+        return f'{seconds} 秒'
+    return f'{seconds // 60} 分 {seconds % 60:02d} 秒'
 
 
 @dataclass
@@ -456,6 +501,42 @@ class CheckRunner:
     def progress(self):
         return (self.index + 1 if self.active else 0), len(self.cases)
 
+    PHASE_TEXT = {PLACE: '置き直しています', SETTLE: '位置が合うのを待っています', RUN: '走っています',
+                  RESEND_WAIT: '止めて、もう一度送ります', CLEANUP: '次の準備'}
+
+    def status(self, now):
+        """今どこまで進んだか(CheckStatus)."""
+        st = CheckStatus(count=len(self.cases))
+        st.passed = sum(1 for r in self.results if r.result == PASS)
+        st.failed = sum(1 for r in self.results if r.result == FAIL)
+        st.skipped = sum(1 for r in self.results if r.result == SKIP)
+        if not self.active:
+            st.fraction = 1.0 if self.results and len(self.results) == len(self.cases) else 0.0
+            return st
+        i = max(0, min(self.index, len(self.cases) - 1))
+        case = self.cases[i]
+        st.index = i + 1
+        st.case = f'{case.number}. {case.name}'
+        st.phase = self.PHASE_TEXT.get(self.state, '')
+        if self.state in (self.RUN, self.RESEND_WAIT):
+            st.case_s = now - self.started
+            st.timeout_s = case.timeout_s
+        if self.state == self.CLEANUP and self.index < 0:
+            st.phase = '始めます'
+        judge = getattr(self, 'judge', None)
+        if judge is not None and self.state != self.CLEANUP:
+            st.points = (judge.next_target, max(0, len(judge.targets) - 1))
+        estimates = [max(1.0, c.estimate_s) for c in self.cases]
+        total = sum(estimates)
+        done = sum(estimates[:len(self.results)])
+        current = 0.0
+        if len(self.results) <= i and self.index >= 0:       # 今のケースの途中
+            spent = (now - self.case_started) if hasattr(self, 'case_started') else 0.0
+            current = min(spent, estimates[i] * 0.95)
+        st.fraction = min(1.0, (done + current) / total) if total else 0.0
+        st.remaining_s = max(0.0, total - done - current)
+        return st
+
     @property
     def case(self):
         return self.cases[self.index] if 0 <= self.index < len(self.cases) else None
@@ -519,6 +600,7 @@ class CheckRunner:
             self.message = summary(self.results)
             return [('done', self.message)]
         case = self.case
+        self.case_started = now
         self.message = f'{case.number}. {case.name}: 準備中'
         if not snap.nav_ready:
             return self._abort('自動操縦(Nav2)が起動していません。./sim.sh nav で開いてください')

@@ -31,8 +31,8 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox,
                              QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView,
-                             QLabel, QPushButton, QScrollArea, QTableWidget, QTableWidgetItem,
-                             QVBoxLayout, QWidget)
+                             QLabel, QProgressBar, QPushButton, QScrollArea, QTableWidget,
+                             QTableWidgetItem, QVBoxLayout, QWidget)
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import BatteryState
 from std_msgs.msg import String
@@ -127,6 +127,10 @@ class SimulatorWindow(rc.ConsoleWindow):
         self.sim_badge.setStyleSheet(f'background: {th.ACCENT_2}; color: white; font-weight: bold;'
                                      ' border-radius: 4px; padding: 3px 6px;')
         bar.addWidget(self.sim_badge)
+        # 動作チェックの進み具合(どのタブを見ていても分かるように)
+        self.check_badge = QLabel('')
+        self.check_badge.setStyleSheet(f'color: {th.ACCENT}; font-weight: bold; padding: 0 6px;')
+        bar.addWidget(self.check_badge)
         self.warn_label = QLabel('')
         self.warn_label.setStyleSheet(f'color: {th.BAD}; font-weight: bold;')
         bar.addWidget(self.warn_label)
@@ -229,6 +233,11 @@ class SimulatorWindow(rc.ConsoleWindow):
         self.check_label = QLabel('地図の空いている場所に置き直しながら走ります。'
                                   '走っている間は、ロボットや地図をさわらないでください')
         self.check_label.setWordWrap(True)
+        self.check_bar = QProgressBar()
+        self.check_bar.setRange(0, 1000)
+        self.check_bar.setValue(0)
+        self.check_bar.setFormat('')
+        layout.addWidget(self.check_bar)
         layout.addWidget(self.check_label)
         self.check_table = QTableWidget(0, 5)
         self.check_table.setHorizontalHeaderLabels(['#', 'ケース', '結果', '時間', '理由'])
@@ -375,9 +384,22 @@ class SimulatorWindow(rc.ConsoleWindow):
             return
         team, start, axis = self.check_team(snap)
         self.do_check_actions(self.checker.update(now, snap, start, axis, team))
-        if self.checker.active:
-            index, count = self.checker.progress()
-            self.check_label.setText(f'{index} / {count}: {self.checker.message}')
+        self.show_check_progress(now)
+
+    def show_check_progress(self, now):
+        st = self.checker.status(now)
+        self.check_bar.setValue(int(st.fraction * 1000))
+        if not self.checker.active:
+            self.check_bar.setFormat(f'{st.passed + st.failed + st.skipped} / {st.count} 終わり'
+                                     if st.count else '')
+            self.check_badge.setText('')
+            return
+        self.check_bar.setFormat(f'{st.index} / {st.count} ケース目  {st.fraction * 100:.0f} %'
+                                 f'  残り約 {nc.format_duration(st.remaining_s)}')
+        self.check_label.setText(st.text())
+        self.check_badge.setText(f'動作チェック {st.index} / {st.count}'
+                                 f'(残り約 {nc.format_duration(st.remaining_s)})'
+                                 f'  合格 {st.passed}・不合格 {st.failed}')
 
     def do_check_actions(self, actions):
         for action in actions:
@@ -426,6 +448,7 @@ class SimulatorWindow(rc.ConsoleWindow):
             snap = self.node.state.snapshot(time.monotonic(), with_history=False)
             saved = save_check_report(nc.report_text(self.checker.results, snap.drive))
         self.check_label.setText(text + (f'\n結果を保存しました: {saved}' if saved else ''))
+        self.show_check_progress(time.monotonic())
 
     # ---- 表示 ----
 
