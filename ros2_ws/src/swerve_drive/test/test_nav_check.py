@@ -142,8 +142,14 @@ class Snap:
     drive: str = 'swerve'
     nav_text: str = ''
 
+    lost_at: float = None       # この時刻から、地図上の位置が 1 m ずれる(AMCL の失敗のふり)
+    now: float = 0.0
+
     @property
     def map_pose(self):
+        x, y, yaw = self.truth
+        if self.lost_at is not None and self.now >= self.lost_at:
+            return (x + 1.0, y, yaw)
         return self.truth
 
     @property
@@ -216,6 +222,8 @@ def run_all(world, cases, limit_s=2000.0, **kwargs):
         world.apply(actions)
         world.step(dt)
         t += dt
+        world.snap.now = t
+        world.last_actions = actions or getattr(world, 'last_actions', [])
     assert not runner.active
     return runner, finished
 
@@ -299,3 +307,14 @@ def test_status_progress_goes_up_and_remaining_goes_down():
 def test_format_duration():
     assert nc.format_duration(42.4) == '42 秒'
     assert nc.format_duration(130) == '2 分 10 秒'
+
+
+def test_runner_fails_when_localization_is_lost_and_goes_home():
+    world = FakeWorld(make_grid())
+    world.snap.lost_at = 2.5            # 走り出してすぐ
+    _, results = run_all(world, [nc.CASES[0]])
+    assert results[0].result == nc.FAIL
+    assert '位置を見失った' in results[0].reason
+    assert '位置のずれ' in results[0].row()[4]
+    # 終わったら、スタート位置に戻す
+    assert world.snap.truth == pytest.approx((-2.0, -1.0, 0.0))

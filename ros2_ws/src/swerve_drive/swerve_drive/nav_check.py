@@ -44,6 +44,9 @@ GOAL_DEG = 10.0             # 向きも見るケースは、これ以内なら�
 STOP_S = 1.0                # 「止まらない」ケース: 折り返す点の近くで、これ以上止まったら不合格
 STOP_NEAR_M = 0.5
 SLOW_MPS = 0.03
+LOST_M = 0.5                # 本当の位置と地図上の位置が、これ以上 …
+LOST_RAD = math.radians(20)  # … か、向きがこれ以上ずれて …
+LOST_S = 2.0                # … この時間続いたら「位置を見失った」(AMCL の失敗)
 DRIFT_M = 0.30              # 滑りのケース: 最後の「ずれ」(本当の位置と地図上の位置)がこれ以内
 SETTLE_S = 2.0              # 置き直してから走り出すまで待つ [s](AMCL が位置を合わせる)
 PLACE_TIMEOUT_S = 8.0
@@ -177,11 +180,15 @@ class CaseResult:
     reason: str = ''
     seconds: float = None       # 走った時間 [s]
     reversals: int = None
+    drift: float = None         # 走っている間の、位置のずれの最大 [m]
 
     def row(self):
         """画面の表の 1 行 (番号, 名前, 結果, 時間, 理由)."""
+        reason = self.reason
+        if self.drift is not None:
+            reason += ('。' if reason else '') + f'位置のずれ 最大 {self.drift:.2f} m'
         return (str(self.number), self.name, RESULT_TEXT[self.result],
-                '' if self.seconds is None else f'{self.seconds:.1f} 秒', self.reason)
+                '' if self.seconds is None else f'{self.seconds:.1f} 秒', reason)
 
 
 # ---- 地図の空き ----
@@ -492,11 +499,18 @@ class CheckRunner:
         actions = []
         if self.active:
             actions = [('cancel', ''), ('faults', dict(sf.DEFAULTS)), ('obstacles', [])]
+        if self.active:
+            actions += self._go_home()
         self.active = False
         self.runner.stop()
         self.state = self.IDLE
         self.message = '止めました'
         return actions
+
+    def _go_home(self):
+        """終わったら、スタート位置に置き直す(AMCL の位置も合わせ直される)."""
+        home = getattr(self, 'home', None)
+        return [('cancel', ''), ('teleport', home)] if home is not None else []
 
     def progress(self):
         return (self.index + 1 if self.active else 0), len(self.cases)
@@ -544,6 +558,8 @@ class CheckRunner:
     # ---- 1 回分 ----
 
     def update(self, now, snap, team_start=None, mirror_axis='', team='red'):
+        if team_start is not None:
+            self.home = tuple(team_start)
         """1 回分進める。snap は console_state.Snapshot(truth, map_pose, nav_phase, grid など)."""
         if not self.active:
             return []
@@ -581,6 +597,8 @@ class CheckRunner:
                          getattr(self, 'judge', None) and self.judge.reversals)
         if result == SKIP:
             res.reversals = None
+        elif self.state in (self.RUN, self.RESEND_WAIT):
+            res.drift = getattr(self, 'max_drift', None)
         self.results.append(res)
         self.state = self.CLEANUP
         self.until = now + BETWEEN_S
@@ -598,7 +616,7 @@ class CheckRunner:
             self.active = False
             self.state = self.IDLE
             self.message = summary(self.results)
-            return [('done', self.message)]
+            return self._go_home() + [('done', self.message)]
         case = self.case
         self.case_started = now
         self.message = f'{case.number}. {case.name}: 準備中'
@@ -659,7 +677,8 @@ class CheckRunner:
         tx, ty, tyaw = snap.truth
         mx, my, _ = snap.map_pose
         here = math.hypot(tx - fx, ty - fy) < 0.1 and abs(angle_diff(tyaw, fyaw)) < 0.1
-        located = math.hypot(mx - fx, my - fy) < 0.2
+        located = (math.hypot(mx - fx, my - fy) < 0.2 and
+                   abs(angle_diff(snap.map_pose[2], fyaw)) < 0.15)
         if here and located and not snap.navigating:
             self.state = self.SETTLE
             self.until = now + SETTLE_S
@@ -673,6 +692,8 @@ class CheckRunner:
         self.message = f'{self.case.number}. {self.case.name}: 走っています'
         self.state = self.RUN
         self.started = now
+        self.max_drift = 0.0
+        self.lost_since = None
         self.runner.start(self.steps)
         return []
 
@@ -685,6 +706,18 @@ class CheckRunner:
         else:
             self.judge.update(now, snap.truth)
         elapsed = now - self.started
+        # 地図上の位置(AMCL)が、本当の位置からずれすぎていないか
+        (tx, ty, tyaw), (mx, my, myaw) = snap.truth, snap.map_pose
+        drift = math.hypot(mx - tx, my - ty)
+        self.max_drift = max(self.max_drift, drift)
+        if drift > LOST_M or abs(angle_diff(myaw, tyaw)) > LOST_RAD:
+            self.lost_since = now if self.lost_since is None else self.lost_since
+            if now - self.lost_since > LOST_S:
+                dyaw = abs(math.degrees(angle_diff(myaw, tyaw)))
+                return self._finish(now, FAIL, f'位置を見失った(地図上の位置が本当の位置から '
+                                    f'{drift:.2f} m、向き {dyaw:.0f}° ずれた。AMCL)', elapsed)
+        else:
+            self.lost_since = None
         if elapsed > case.timeout_s:
             return self._finish(now, FAIL, f'{case.timeout_s:.0f} 秒で着かなかった', elapsed)
         if self.judge.stuck():
