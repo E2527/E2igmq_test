@@ -172,6 +172,7 @@ class ConsoleNode(Node):
         self.dropped_serial = None      # 受け付けの返事を待っている間にやめたゴールの番号
         self.next_stages = []           # 今のゴールのあとに送るゴール(経由地点の続き、着いてから回る)
         self.current_stage = None       # 今送っているゴール (部品, (x, y, 向き), 通り方)
+        self.stage_retries = 0          # 今のゴールを送り直した回数(cs.false_success)
         self.points_left = None         # まだ通っていない点の数
         self.nav_lock = threading.RLock()   # ゴールの切り替え(画面と ROS の両方のスレッドから)
         self.create_timer(0.1, self.check_pass)     # 経由地点を通ったか(10 回/秒)
@@ -519,6 +520,8 @@ class ConsoleNode(Node):
         経由地点(通り方が PASS)は、check_pass が近くを通ったのを見て次へ進める。
         """
         controller, pose = stage[0], stage[1]
+        if stage is not self.current_stage:
+            self.stage_retries = 0
         self.controller_pub.publish(String(data=controller))
         goal = NavigateToPose.Goal()
         goal.pose = self.pose_stamped(*pose)
@@ -573,6 +576,15 @@ class ConsoleNode(Node):
             stage = self.current_stage
             name = stage[3] if stage is not None and len(stage) > 3 else 'ゴール'
             note = ''
+            if status == GoalStatus.STATUS_SUCCEEDED and stage is not None:
+                here = self.state.snapshot(time.monotonic(), with_history=False).map_pose
+                if cs.false_success(here, stage[1], self.stage_retries):
+                    # 前の点に着いたのを、新しい点の結果として返された。同じ点をもう一度送る
+                    self.stage_retries += 1
+                    self.state.set_nav(cs.NAV_SENDING,
+                                       f'{name}に着く前に「着いた」と返ってきたので、送り直します')
+                    self.send_stage(stage, self.next_stages)
+                    return
             if status == GoalStatus.STATUS_SUCCEEDED:
                 note = self.reached_note(stage, name)
             if status == GoalStatus.STATUS_SUCCEEDED and self.next_stages:

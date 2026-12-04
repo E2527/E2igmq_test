@@ -320,3 +320,9 @@ def test_english_diagnostics_are_translated():
                     now=0.0)
     row = s.snapshot(0.1).rows[0]
     assert row.message.startswith('問題なし') and row.level == cs.OK
+
+
+def test_false_success_resends_only_when_far_and_limited():
+    assert cs.false_success((2.0, 0.0), (0.0, 0.0), 0)          # 2 m 手前で「着いた」
+    assert not cs.false_success((0.25, 0.0), (0.0, 0.0), 0)     # planner の tolerance くらい
+    assert not cs.false_success((2.0, 0.0), (0.0, 0.0), cs.FALSE_SUCCESS_RETRIES)
