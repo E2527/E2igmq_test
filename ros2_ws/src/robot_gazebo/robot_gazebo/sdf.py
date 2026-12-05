@@ -139,7 +139,7 @@ def robot_model(start=(0.0, 0.0, 0.0), lidar_z=LIDAR_DEFAULT_HEIGHT, laser=(0.0,
     no_friction = ('<surface><friction><ode><mu>0</mu><mu2>0</mu2></ode>'
                    '<bullet><friction>0</friction><friction2>0</friction2></bullet>'
                    '</friction></surface>')
-    return f'''<model name="{ROBOT}">
+    return f"""<model name="{ROBOT}">
   {_pose(start[0], start[1], 0.0, start[2])}
   <link name="base_link">
     <pose>0 0 {_f(h / 2 + 0.005)} 0 0 0</pose>
@@ -178,14 +178,15 @@ def robot_model(start=(0.0, 0.0, 0.0), lidar_z=LIDAR_DEFAULT_HEIGHT, laser=(0.0,
     <odom_publish_frequency>50</odom_publish_frequency>
     <dimensions>2</dimensions>
   </plugin>
-</model>'''
+</model>"""
 
 
 def world_sdf(field, start=(0.0, 0.0, 0.0), laser=(0.0, 0.0, 0.0)):
     """フィールド 1 枚分の世界(ロボットも入れる)の SDF の文字."""
     models = border_models(field)
     models += [shape_model(s, i) for i, s in enumerate(field.shapes)]
-    return f'''<?xml version="1.0"?>
+    models_text = ''.join(models)
+    return f"""<?xml version="1.0"?>
 <!-- {escape(field.name)} から robot_gazebo が作った世界(書き換えても、起動するたびに作り直される) -->
 <sdf version="1.9">
 <world name="{WORLD}">
@@ -209,22 +210,22 @@ def world_sdf(field, start=(0.0, 0.0, 0.0), laser=(0.0, 0.0, 0.0)):
     <visual name="visual"><geometry><plane><normal>0 0 1</normal><size>40 40</size></plane>
       </geometry><material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse>
       </material></visual></link></model>
-  {"".join(models)}
+  {models_text}
   {robot_model(start, lidar_height(field), laser)}
 </world>
 </sdf>
-'''
+"""
 
 
 def obstacle_sdf(name, radius, height=0.5):
     """シミュレーターで置く障害物(円柱)。gz service の文字に入れるので、" を使わない."""
-    geom = f"<cylinder><radius>{_f(radius)}</radius><length>{_f(height)}</length></cylinder>"
+    geom = f'<cylinder><radius>{_f(radius)}</radius><length>{_f(height)}</length></cylinder>'
     return (f"<?xml version='1.0'?><sdf version='1.9'><model name='{name}'><static>true</static>"
             f"<link name='link'><pose>0 0 {_f(height / 2)} 0 0 0</pose>"
             f"<collision name='c'><geometry>{geom}</geometry></collision>"
             f"<visual name='v'><geometry>{geom}</geometry><material>"
-            f"<ambient>0.9 0.5 0.1 1</ambient><diffuse>0.9 0.5 0.1 1</diffuse></material>"
-            f"</visual></link></model></sdf>")
+            '<ambient>0.9 0.5 0.1 1</ambient><diffuse>0.9 0.5 0.1 1</diffuse></material>'
+            '</visual></link></model></sdf>')
 
 
 def start_pose(field, name=''):
