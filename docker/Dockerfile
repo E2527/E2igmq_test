@@ -62,7 +62,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Nav2(自律移動)と SLAM(地図づくり)。MoveIt と同じく大きいので別の層にする
 #   nav2-bringup        … 起動ファイルと、Gazebo の TurtleBot3 で試すシミュレーション
-#                         (ros2 launch nav2_bringup tb3_simulation_launch.py)
+#                         (ros2 launch nav2_bringup tb3_simulation_launch.py)。
+#                         nav2-minimal-tb3-sim が Gazebo(Harmonic)と ros_gz も入れる(./sim.sh gz で使う)
 #   slam-toolbox        … LiDAR で走りながら地図を作る
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-${ROS_DISTRO}-navigation2 \

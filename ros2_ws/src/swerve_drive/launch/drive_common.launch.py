@@ -2,6 +2,7 @@
 スワーブとオムニで共通の部分(swerve.launch.py / omni.launch.py が読み込む).
 
     シミュレーションの世界(sim のとき)… フィールドの地図、シミュレーション用の LiDAR、本当の位置
+    Gazebo(sim と gazebo のとき)… 物理と LiDAR を Gazebo にまかせる(robot_gazebo の gazebo.launch.py)
     battery_monitor … バッテリーの電圧を見て、低くなったら知らせる
     cmd_vel_mux … 手で操縦する指令(cmd_vel_teleop)と自動操縦の指令(cmd_vel_nav)をまとめて
                   /cmd_vel に出す。手で操縦する方が優先
@@ -48,13 +49,26 @@ def generate_launch_description():
         DeclareLaunchArgument('nav', default_value='false'),
         DeclareLaunchArgument('amcl', default_value='false'),
         DeclareLaunchArgument('imu', default_value='false'),
+        DeclareLaunchArgument('gazebo', default_value='false'),
+        DeclareLaunchArgument('gazebo_gui', default_value='true'),
 
         # シミュレーションの世界(sim のとき)。AMCL を使うときは、map → odom を AMCL にまかせる
+        # Gazebo のときは、LiDAR は Gazebo が出し、本当の位置は Gazebo から受け取る
         _include('field_map', 'sim_world.launch.py',
-                 {'field': field, 'lidar': LaunchConfiguration('lidar'),
-                  'start': LaunchConfiguration('start'), 'imu': LaunchConfiguration('imu'),
-                  'publish_map_to_odom': _not('amcl')},
+                 {'field': field, 'start': LaunchConfiguration('start'),
+                  'lidar': PythonExpression(["'false' if '", LaunchConfiguration('gazebo'),
+                                             "' == 'true' else '", LaunchConfiguration('lidar'),
+                                             "'"]),
+                  'truth_topic': PythonExpression(["'/sim/gz_truth' if '",
+                                                   LaunchConfiguration('gazebo'),
+                                                   "' == 'true' else ''"]),
+                  'imu': LaunchConfiguration('imu'), 'publish_map_to_odom': _not('amcl')},
                  IfCondition(sim)),
+        _include('robot_gazebo', 'gazebo.launch.py',
+                 {'field': field, 'start': LaunchConfiguration('start'),
+                  'gui': LaunchConfiguration('gazebo_gui')},
+                 IfCondition(PythonExpression(["'", sim, "' == 'true' and '",
+                                               LaunchConfiguration('gazebo'), "' == 'true'"]))),
 
         # 手で操縦する指令と、自動操縦の指令をまとめる(手で操縦する方が優先)
         Node(package='swerve_drive', executable='cmd_vel_mux', name='cmd_vel_mux',

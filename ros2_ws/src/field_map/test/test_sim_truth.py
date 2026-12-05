@@ -73,3 +73,14 @@ def test_start_poses():
     assert set(poses) == {'red', 'blue'}
     assert close(poses['red'], (-2.0, -1.5, math.pi / 2)) and close(poses['blue'], (2.5, 0, 0))
     assert st.start_poses({}) == {}
+
+
+def test_set_truth_from_outside():
+    tracker = st.TruthTracker()
+    tracker.set_truth((1.0, 2.0, 0.5))          # オドメトリが届く前: そこから始める
+    tracker.on_odom((0.0, 0.0, 0.0))
+    assert tracker.truth == pytest.approx((1.0, 2.0, 0.5))
+    assert tracker.estimate() == pytest.approx((1.0, 2.0, 0.5))
+    tracker.set_truth((1.5, 2.0, 0.5))          # Gazebo で動いた(オドメトリは動いていない)
+    assert tracker.truth == pytest.approx((1.5, 2.0, 0.5))
+    assert tracker.error()[0] == pytest.approx(0.5)

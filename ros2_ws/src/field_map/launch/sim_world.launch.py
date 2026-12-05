@@ -8,6 +8,8 @@ swerve_drive / omni_drive の起動ファイルが、sim:=true のときに読�
     start     … フィールドの start_poses の名前(red など)。空ならフィールドの (0, 0) から
     imu       … true: シミュレーション用の IMU(fake_imu)で /imu を出す
     publish_map_to_odom … true: TF の map → odom を出す。AMCL を使うときは false(AMCL が出す)
+    truth_topic … Gazebo で動かすとき(./sim.sh gz)の、Gazebo の本当の位置のトピック(/sim/gz_truth)。
+                  空なら、今までどおりオドメトリから本当の位置を進める
 
 sim_world_node がロボットの本当の位置を持ち、TF の map → odom を出す(シミュレーターで置き直せる)。
 """
@@ -26,6 +28,7 @@ def generate_launch_description():
         DeclareLaunchArgument('start', default_value=''),
         DeclareLaunchArgument('imu', default_value='false'),
         DeclareLaunchArgument('publish_map_to_odom', default_value='true'),
+        DeclareLaunchArgument('truth_topic', default_value=''),
         Node(package='field_map', executable='field_map_node', name='field_map',
              parameters=[{'field': LaunchConfiguration('field')}], output='screen'),
         Node(package='field_map', executable='fake_lidar', name='fake_lidar', output='screen',
@@ -35,5 +38,6 @@ def generate_launch_description():
         Node(package='field_map', executable='sim_world_node', name='sim_world', output='screen',
              parameters=[{'field': LaunchConfiguration('field'),
                           'start': LaunchConfiguration('start'),
-                          'publish_map_to_odom': LaunchConfiguration('publish_map_to_odom')}]),
+                          'publish_map_to_odom': LaunchConfiguration('publish_map_to_odom'),
+                          'truth_topic': LaunchConfiguration('truth_topic')}]),
     ])
