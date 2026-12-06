@@ -25,6 +25,7 @@ static void MX_TIM2_Init(void);
 static void MX_TIM3_Init(void);
 static void MX_USART2_UART_Init(void);
 
+/* 起動: クロックと周りの部品を準備してから、アプリ(app.c など)を回し続ける */
 int main(void)
 {
     HAL_Init();
@@ -43,6 +44,7 @@ int main(void)
     }
 }
 
+/* クロックの設定(内部の発振器 HSI を使う。CAN の前に README の「クロックの精度」を読む) */
 static void SystemClock_Config(void)
 {
     RCC_OscInitTypeDef osc = {0};
@@ -67,6 +69,7 @@ static void SystemClock_Config(void)
     }
 }
 
+/* ピンの設定(モーターの向きのピン・状態 LED・外付け LED) */
 static void MX_GPIO_Init(void)
 {
     __HAL_RCC_GPIOA_CLK_ENABLE();
@@ -109,7 +112,7 @@ static void MX_CAN_Init(void)
     }
 }
 
-/* PWM 20 kHz: 64 MHz / (Prescaler 0 + 1) / (Period 3199 + 1) */
+/* TIM1: 2 個のモーターの PWM。20 kHz: 64 MHz / (Prescaler 0 + 1) / (Period 3199 + 1) */
 static void MX_TIM1_Init(void)
 {
     htim1.Instance = TIM1;
@@ -194,17 +197,20 @@ static void encoder_init(TIM_HandleTypeDef *htim, TIM_TypeDef *instance)
     }
 }
 
+/* TIM2: モーター 1 のエンコーダ */
 static void MX_TIM2_Init(void)
 {
     encoder_init(&htim2, TIM2);
 }
 
+/* TIM3: モーター 2 のエンコーダ */
 static void MX_TIM3_Init(void)
 {
     encoder_init(&htim3, TIM3);
 }
 
-/* USB シリアル(ST-LINK の仮想 COM ポート)。115200 bps、8 ビット、パリティなし、ストップ 1 */
+/* USART2: USB シリアル(ST-LINK の仮想 COM ポート。make LINK=uart のときの通信)。
+ * 115200 bps、8 ビット、パリティなし、ストップ 1 */
 static void MX_USART2_UART_Init(void)
 {
     huart2.Instance = USART2;
