@@ -21,6 +21,7 @@ class GyroSim:
     """
 
     def __init__(self, max_rate=20.0, max_jump_m=0.5):
+        """置き直しとみなす速さ・距離を決めて、前回の値を空にする."""
         self.max_rate = max_rate        # これより速く回ったら置き直しとみなす [rad/s]
         self.max_jump_m = max_jump_m    # 1 回でこれより動いたら置き直しとみなす [m]
         self.last = None                # (時刻 [s], x, y, 向き)

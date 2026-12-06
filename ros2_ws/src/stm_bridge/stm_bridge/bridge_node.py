@@ -27,8 +27,10 @@ from stm_bridge import can_bus, protocol
 
 
 class StmBridge(Node):
+    """Pi と STM32 の間で、指令と状態をやり取りするノード(CAN・シリアル・sim のどれでも同じ)."""
 
     def __init__(self):
+        """パラメータを読み、トピック・タイマー・受信用のスレッドを用意する."""
         super().__init__('stm_bridge')
         self.interface = self.declare_parameter('can_interface', 'can0').value
         self.device_ids = list(self.declare_parameter('device_ids', [1]).value)
@@ -96,6 +98,7 @@ class StmBridge(Node):
         return SetParametersResult(successful=True, reason=reason)
 
     def on_command(self, dev_id, msg):
+        """stm<ID>/command を受け取り、送る中身として覚えておく(NaN・inf・多すぎる数は捨てる)."""
         if not all(math.isfinite(v) for v in msg.data):
             # NaN や inf を送ると、STM32 の PID が全力で回したり止まらなくなったりする
             self.get_logger().error(
@@ -127,6 +130,7 @@ class StmBridge(Node):
             self.get_logger().warn(f'stm{dev_id}/param を送れませんでした: {e}')
 
     def open_bus(self):
+        """CAN(またはシリアル)を開く。失敗したら 1 秒待ってからもう一度試す."""
         now = time.monotonic()
         if now < self.next_open_time:
             return None
@@ -147,6 +151,7 @@ class StmBridge(Node):
         return bus
 
     def close_bus(self, reason):
+        """通信エラーのときにバスを閉じる(1 秒後に open_bus が開き直す)."""
         with self.bus_lock:
             if self.bus is None:
                 return
@@ -156,6 +161,7 @@ class StmBridge(Node):
         self.get_logger().error(f'{self.interface} の通信エラー: {reason}。1 秒後に開き直します')
 
     def send_commands(self):
+        """タイマーで毎回、全部の基板に指令を送る。指令が古ければ空(= 止まれ)を送る."""
         bus = self.bus or self.open_bus()
         if bus is None:
             return
@@ -176,6 +182,7 @@ class StmBridge(Node):
                 return
 
     def receive_loop(self):
+        """別のスレッドで、STM32 から届くフレームを読み続ける(状態・設定値の返事)."""
         while self.running:
             bus = self.bus
             if bus is None:
@@ -212,6 +219,7 @@ class StmBridge(Node):
             self.state_pubs[dev_id].publish(Float32MultiArray(data=values))
 
     def report(self):
+        """5 秒ごとに、受信の数と、状態が届いていない基板をログに出す."""
         if self.bus is None:
             return
         now = time.monotonic()
@@ -263,11 +271,13 @@ class StmBridge(Node):
         self.diag_pub.publish(msg)
 
     def status(self, name, level, message, **values):
+        """診断(/diagnostics)の 1 行を作る."""
         return DiagnosticStatus(name=name, level=level, message=message,
                                 hardware_id=self.interface,
                                 values=[KeyValue(key=k, value=str(v)) for k, v in values.items()])
 
     def shutdown(self):
+        """受信のスレッドを止めて、バスを閉じる."""
         self.running = False
         self.rx_thread.join(timeout=1.0)
         with self.bus_lock:
@@ -277,6 +287,7 @@ class StmBridge(Node):
 
 
 def main():
+    """ノードを起動する(ros2 run stm_bridge bridge)."""
     rclpy.init()
     node = StmBridge()
     try:

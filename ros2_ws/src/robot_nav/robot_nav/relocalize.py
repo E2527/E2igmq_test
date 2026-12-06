@@ -23,8 +23,10 @@ from .relocalize_timing import should_request
 
 
 class Relocalize(Node):
+    """止まっている間、ときどき AMCL に「動いていないけど位置を直して」と頼むノード."""
 
     def __init__(self):
+        """パラメータを読み、AMCL のサービスとタイマーを用意する."""
         super().__init__('relocalize')
         p = self.declare_parameter
         self.period_s = p('period_s', 3.0).value            # 止まっている間、何秒ごとに直すか(0 でしない)
@@ -37,11 +39,13 @@ class Relocalize(Node):
         self.create_timer(0.5, self.tick)
 
     def on_odom(self, msg):
+        """オドメトリの速さを覚えておく(止まっているかの判断に使う)."""
         t = msg.twist.twist
         self.speed = max(math.hypot(t.linear.x, t.linear.y), abs(t.angular.z))
         self.speed_time = time.monotonic()
 
     def tick(self):
+        """タイマーで毎回: 止まっていて、前に頼んでから時間がたっていれば、AMCL に頼む."""
         now = time.monotonic()
         speed = self.speed if self.speed_time and now - self.speed_time < 1.0 else None
         if not self.client.service_is_ready():
@@ -52,6 +56,7 @@ class Relocalize(Node):
 
 
 def main():
+    """ノードを起動する."""
     rclpy.init()
     node = Relocalize()
     try:

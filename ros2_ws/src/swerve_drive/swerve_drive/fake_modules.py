@@ -24,8 +24,10 @@ from .sim_faults import SimFaults
 
 
 class FakeModules(Node):
+    """STM32 の代わり(シミュレーション): 向きは決まった速さで回り、タイヤの速さはだんだん近づく."""
 
     def __init__(self):
+        """ユニットごとのトピックとタイマーを用意する."""
         super().__init__('fake_modules')
         self.ids = list(self.declare_parameter('device_ids', [1, 2, 3, 4]).value)
         self.steer_speed = self.declare_parameter('steer_speed', 6.0).value
@@ -49,10 +51,12 @@ class FakeModules(Node):
         self.get_logger().info(f'ID {self.ids} のモジュールのふりをしています')
 
     def on_command(self, index, msg):
+        """ユニットへの指令 [向き, 速さ] を覚えておく(わざと止めた基板は受け取らない)."""
         if len(msg.data) >= 2 and not self.faults.dead(self.ids[index]):
             self.targets[index] = (time.monotonic(), float(msg.data[0]), float(msg.data[1]))
 
     def step(self):
+        """タイマーで毎回: 向きと速さを目標に近づけて、状態を出す(指令が途切れたら止まる)."""
         now = time.monotonic()
         gain = min(1.0, self.dt / self.wheel_tc)
         max_turn = self.steer_speed * self.dt
@@ -70,6 +74,7 @@ class FakeModules(Node):
 
 
 def main():
+    """ノードを起動する."""
     rclpy.init()
     node = FakeModules()
     try:

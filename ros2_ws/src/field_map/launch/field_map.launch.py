@@ -20,6 +20,7 @@ from launch_ros.actions import Node
 
 
 def generate_launch_description():
+    """起動のときの引数と、起動するもの(ノード・読み込むファイル)の一覧を作る."""
     share = get_package_share_directory('field_map')
     return LaunchDescription([
         DeclareLaunchArgument('field', default_value='example'),

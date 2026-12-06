@@ -21,8 +21,10 @@ from swerve_drive.sim_params import serve_params
 
 
 class FirmwareWheels(Node):
+    """STM32 の代わり(シミュレーション): 本物のファームウェアの C のコードを動かす."""
 
     def __init__(self):
+        """ファームウェアを読み込み、基板ごとのトピックとタイマーを用意する."""
         super().__init__('firmware_wheels')
         p = self.declare_parameter
         self.boards = list(p('boards', [1, 2]).value)
@@ -55,10 +57,12 @@ class FirmwareWheels(Node):
             f'ID {self.boards} の STM32 を、{firmware_dir} のファームウェアで動かしています')
 
     def on_command(self, board, msg):
+        """基板への指令(目標の速さ 2 個)を覚えておく(わざと止めた基板は受け取らない)."""
         if len(msg.data) >= 2 and not self.faults.dead(board):
             self.targets[board] = (time.monotonic(), [float(msg.data[0]), float(msg.data[1])])
 
     def step(self):
+        """タイマーで毎回: ファームウェアを 1 周期ぶん動かして、状態を出す."""
         now = time.monotonic()
         for board, (received, target) in self.targets.items():
             running = now - received < self.timeout_s
@@ -68,12 +72,14 @@ class FirmwareWheels(Node):
                 self.pubs[board].publish(Float32MultiArray(data=state))
 
     def destroy_node(self):
+        """ファームウェアのシミュレーションを片付けてから終わる."""
         for sim in self.sims.values():
             sim.close()
         super().destroy_node()
 
 
 def main():
+    """ノードを起動する."""
     rclpy.init()
     node = FirmwareWheels()
     try:

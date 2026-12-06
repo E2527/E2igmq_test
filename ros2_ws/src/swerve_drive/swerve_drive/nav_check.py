@@ -174,6 +174,8 @@ def format_duration(seconds):
 
 @dataclass
 class CaseResult:
+    """ケース 1 つの結果(表の 1 行)."""
+
     number: int
     name: str
     result: str                 # PASS / FAIL / SKIP
@@ -197,6 +199,7 @@ class Clearance:
     """地図(console_state.MapData)の各マスから、いちばん近いふさがっているマスまでの距離 [m]."""
 
     def __init__(self, grid):
+        """地図の全部のマスについて、いちばん近い壁までの距離 [m] を求めておく."""
         self.grid = grid
         w, h, res = grid.width, grid.height, grid.resolution
         big = 1e9
@@ -237,6 +240,7 @@ class Clearance:
         self.dist = [max(0.0, (v - 0.5) * res) for v in d]
 
     def at(self, x, y):
+        """点 (x, y) から、いちばん近い壁までの距離 [m](地図の外は 0)."""
         g = self.grid
         c = math.floor((x - g.origin_x) / g.resolution)
         r = math.floor((y - g.origin_y) / g.resolution)
@@ -305,6 +309,7 @@ def place(case, clearance, prefer=None, step=0.25, headings=16):
 
 
 def _score(case, clearance, frame, pts):
+    """置き方の点数(大きいほどよい)。点の並びが壁から十分離れていなければ None."""
     xy = [to_map(frame, p)[:2] for p in pts]
     free = clearance.along(xy)
     if free < NEED:
@@ -322,6 +327,7 @@ def _score(case, clearance, frame, pts):
 
 
 def placement_ok(case, clearance, frame):
+    """ケースを、この置き方(frame)で走らせられるなら True."""
     return _score(case, clearance, frame, all_points(case)) is not None
 
 
@@ -333,6 +339,7 @@ def mirror_frame(frame, axis):
 def case_steps(case, frame, mirrored=False):
     """ケースの手順(routes の形)を、地図の座標で作る."""
     def conv(pts):
+        """ケースの点(スタートからの相対)を、地図の座標にする(反転していれば左右を入れ替える)."""
         out = []
         for x, y, yaw in pts:
             if mirrored:        # 反転すると左右が入れ替わる
@@ -353,6 +360,7 @@ def case_steps(case, frame, mirrored=False):
 
 
 def angle_diff(a, b):
+    """角度の差 a - b を -π〜+π で."""
     return math.atan2(math.sin(a - b), math.cos(a - b))
 
 
@@ -362,6 +370,7 @@ class MotionJudge:
     """本当の位置を受け取り、折り返しの回数・立ち往生・経由地点を通ったかを数える."""
 
     def __init__(self, targets, first_turn=None):
+        """通るはずの点の一覧と、止まってはいけない点を覚えて、判定を始める."""
         self.targets = list(targets)        # 通るはずの点 [(x, y, 向き)](最後がゴール)
         self.first_turn = first_turn        # 止まってはいけない点 (x, y)。なければ None
         self.reset_route()
@@ -380,6 +389,7 @@ class MotionJudge:
         self.min_dist = [math.inf] * len(self.targets)
 
     def update(self, t, pose):
+        """本当の位置を 1 回分入れて、経由地点・反転・止まり・行き詰まりを数える."""
         x, y, yaw = pose
         # 経由地点を順に通ったか(最後のゴールは、終わったときに見る)
         while self.next_target < len(self.targets) - 1:
@@ -472,6 +482,7 @@ class CheckRunner:
     IDLE, PLACE, SETTLE, RUN, RESEND_WAIT, CLEANUP = range(6)
 
     def __init__(self, load_route=None):
+        """何も走らせていない状態から始める(load_route は手順の名前 → Route)."""
         self.load_route = load_route        # 名前 → routes.Route(なければ None)
         self.cases = []
         self.index = -1
@@ -484,6 +495,7 @@ class CheckRunner:
     # ---- 外から ----
 
     def start(self, cases):
+        """選んだケースを、1 つ目から順に走らせ始める."""
         self.cases = list(cases)
         self.index = -1
         self.results = []
@@ -496,6 +508,7 @@ class CheckRunner:
         self.message = '始めます'
 
     def stop(self):
+        """途中で止める。返すのは、シミュレーターにしてほしいこと(止める・元に戻す・スタートへ)."""
         actions = []
         if self.active:
             actions = [('cancel', ''), ('faults', dict(sf.DEFAULTS)), ('obstacles', [])]
@@ -513,6 +526,7 @@ class CheckRunner:
         return [('cancel', ''), ('teleport', home)] if home is not None else []
 
     def progress(self):
+        """(今のケースが何番目か, 全部でいくつか)."""
         return (self.index + 1 if self.active else 0), len(self.cases)
 
     PHASE_TEXT = {PLACE: '置き直しています', SETTLE: '位置が合うのを待っています', RUN: '走っています',
@@ -553,14 +567,21 @@ class CheckRunner:
 
     @property
     def case(self):
+        """今走らせているケース(なければ None)."""
         return self.cases[self.index] if 0 <= self.index < len(self.cases) else None
 
     # ---- 1 回分 ----
 
     def update(self, now, snap, team_start=None, mirror_axis='', team='red'):
+        """
+        1 回分進める(シミュレーターのタイマーから何度も呼ぶ).
+
+        snap は console_state.Snapshot(truth, map_pose, nav_phase, grid など)。
+        team_start はチームのスタート位置(終わったら戻る場所)。
+        返すのは、シミュレーターにしてほしいことの一覧 [(種類, 中身)]。
+        """
         if team_start is not None:
             self.home = tuple(team_start)
-        """1 回分進める。snap は console_state.Snapshot(truth, map_pose, nav_phase, grid など)."""
         if not self.active:
             return []
         if snap.truth is None:
@@ -588,11 +609,13 @@ class CheckRunner:
     # ---- 中身 ----
 
     def _abort(self, reason):
+        """理由を付けて全部やめる."""
         actions = self.stop()
         self.message = reason
         return actions + [('done', reason)]
 
     def _finish(self, now, result, reason='', seconds=None):
+        """今のケースの結果を記録して、少し待ってから次のケースへ."""
         res = CaseResult(self.case.number, self.case.name, result, reason, seconds,
                          getattr(self, 'judge', None) and self.judge.reversals)
         if result == SKIP:
@@ -610,6 +633,7 @@ class CheckRunner:
         return actions
 
     def _next_case(self, now, snap, team_start, mirror_axis, team):
+        """次のケースの準備: 置く場所を決めて、故障・障害物の設定と置き直しを頼む."""
         self.index += 1
         self.judge = None
         if self.index >= len(self.cases):
@@ -673,6 +697,7 @@ class CheckRunner:
                 ('teleport', frame)]
 
     def _wait_placed(self, now, snap):
+        """置き直しが終わり、AMCL の位置も合ったら、落ち着くのを待つ状態へ."""
         fx, fy, fyaw = self.frame
         tx, ty, tyaw = snap.truth
         mx, my, _ = snap.map_pose
@@ -689,6 +714,7 @@ class CheckRunner:
         return []
 
     def _begin_run(self, now):
+        """手順を走らせ始める."""
         self.message = f'{self.case.number}. {self.case.name}: 走っています'
         self.state = self.RUN
         self.started = now
@@ -698,6 +724,7 @@ class CheckRunner:
         return []
 
     def _run(self, now, snap):
+        """走っている間: 判定を進め、迷子・時間切れ・ゴールを見て、合格・不合格を決める."""
         case = self.case
         actions = []
         waiting = self.runner.wait_until is not None
@@ -752,6 +779,7 @@ class CheckRunner:
         return actions
 
     def _omni(self, now, snap):
+        """オムニのケース: オムニで、ケース 1・3・7 が全部合格なら合格."""
         if snap.drive != 'omni':
             return self._finish(now, SKIP, f'今はスワーブです。{self.case.note}')
         need = [r for r in self.results if r.number in (1, 3, 7)]
@@ -770,6 +798,7 @@ def _mirrored_case(case):
 
 
 def summary(results):
+    """全部の結果を 1 行にまとめる(合格・不合格・飛ばしたの数)."""
     counts = {k: sum(1 for r in results if r.result == k) for k in (PASS, FAIL, SKIP)}
     return (f'終わりました: 合格 {counts[PASS]}、不合格 {counts[FAIL]}、'
             f'飛ばした {counts[SKIP]}')

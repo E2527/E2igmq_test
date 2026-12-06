@@ -37,6 +37,7 @@ TRANSIENT_ERRORS = (errno.ENOBUFS, errno.EAGAIN)
 
 
 def pack_frame(can_id: int, data: bytes) -> bytes:
+    """ID とデータを、Linux の CAN フレーム(16 バイト)の形にする."""
     if len(data) > 8:
         raise ValueError('CAN のデータは 8 バイトまでです')
     return CAN_FRAME.pack(can_id & CAN_SFF_MASK, len(data), bytes(data).ljust(8, b'\x00'))
@@ -51,8 +52,10 @@ def unpack_frame(raw: bytes):
 
 
 class SocketCanBus:
+    """本物の CAN(SocketCAN の can0 など)で送受信する."""
 
     def __init__(self, interface: str, rx_filter):
+        """CAN を開き、受け取る ID を rx_filter (ID, マスク) で絞る."""
         self.sock = socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW)
         can_id, mask = rx_filter
         self.sock.setsockopt(socket.SOL_CAN_RAW, socket.CAN_RAW_FILTER,
@@ -60,9 +63,11 @@ class SocketCanBus:
         self.sock.bind((interface,))
 
     def send(self, can_id: int, data: bytes):
+        """フレームを 1 つ送る."""
         self.sock.send(pack_frame(can_id, data))
 
     def recv(self, timeout: float):
+        """フレームを 1 つ受け取る。timeout 秒待っても来なければ None."""
         self.sock.settimeout(timeout)
         try:
             raw = self.sock.recv(CAN_FRAME.size)
@@ -71,6 +76,7 @@ class SocketCanBus:
         return unpack_frame(raw)
 
     def close(self):
+        """閉じる."""
         self.sock.close()
 
 
@@ -78,6 +84,7 @@ class SimBus:
     """UDP の 127.0.0.1 で、ブリッジと fake_stm の 2 者だけをつなぐ."""
 
     def __init__(self, role: str, rx_filter):
+        """パソコンの中だけでつなぐ(UDP)。bridge と device が向かい合わせのポートを使う."""
         self.rx_filter = rx_filter
         self.peer = ('127.0.0.1', SIM_PORTS['device' if role == 'bridge' else 'bridge'])
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -85,9 +92,11 @@ class SimBus:
         self.sock.bind(('127.0.0.1', SIM_PORTS[role]))
 
     def send(self, can_id: int, data: bytes):
+        """相手(bridge なら device)にフレームを 1 つ送る."""
         self.sock.sendto(pack_frame(can_id, data), self.peer)
 
     def recv(self, timeout: float):
+        """フレームを 1 つ受け取る。rx_filter に合わないものと、timeout 秒来なければ None."""
         self.sock.settimeout(timeout)
         try:
             raw = self.sock.recv(CAN_FRAME.size)
@@ -100,6 +109,7 @@ class SimBus:
         return frame
 
     def close(self):
+        """閉じる."""
         self.sock.close()
 
 
@@ -108,6 +118,7 @@ SERIAL_DEFAULT_BAUD = 115200
 
 
 def crc16_modbus(data: bytes) -> int:
+    """CRC-16/MODBUS を計算する(STM32 の uart_node.c と同じ。バイトが化けていないかの確認用)."""
     crc = 0xFFFF
     for byte in data:
         crc ^= byte
@@ -117,6 +128,7 @@ def crc16_modbus(data: bytes) -> int:
 
 
 def encode_serial_frame(can_id: int, data: bytes) -> bytes:
+    """ID とデータを、シリアル用のフレーム [AA 55][ID][LEN][DATA][CRC] にする."""
     if len(data) > 8:
         raise ValueError('CAN のデータは 8 バイトまでです')
     body = struct.pack('<HB', can_id & CAN_SFF_MASK, len(data)) + bytes(data)
@@ -129,10 +141,12 @@ class SerialFrameParser:
     HEADER = 5      # SYNC(2) + ID(2) + LEN
 
     def __init__(self):
+        """受け取りかけのバイトをためる場所を用意する."""
         self._buf = bytearray()
         self.crc_errors = 0
 
     def feed(self, chunk: bytes) -> list:
+        """届いたバイトを足して、そろったフレーム (ID, データ) を全部取り出す。CRC が合わないものは捨てる."""
         self._buf += chunk
         frames = []
         while True:
@@ -162,6 +176,7 @@ class SerialFrameParser:
 
 
 def _baud_constant(baud: int):
+    """通信速度の数(115200 など)を、termios の定数にする."""
     name = f'B{baud}'
     if not hasattr(termios, name):
         raise ValueError(f'この通信速度は使えません: {baud}')
@@ -172,6 +187,7 @@ class SerialBus:
     """USB シリアルで CAN と同じ (ID, data) をやり取りする(1 対 1)."""
 
     def __init__(self, path: str, rx_filter, baud: int = SERIAL_DEFAULT_BAUD):
+        """シリアルポートを開き、生のバイトのまま決まった速度で読み書きできるようにする."""
         self.rx_filter = rx_filter
         self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
         try:
@@ -191,9 +207,11 @@ class SerialBus:
         self.pending = []
 
     def send(self, can_id: int, data: bytes):
+        """フレームを 1 つ送る."""
         os.write(self.fd, encode_serial_frame(can_id, data))
 
     def recv(self, timeout: float):
+        """フレームを 1 つ受け取る。rx_filter に合わないものは飛ばし、timeout 秒来なければ None."""
         while True:
             while self.pending:
                 frame = self.pending.pop(0)
@@ -210,10 +228,12 @@ class SerialBus:
             timeout = 0.0
 
     def close(self):
+        """閉じる."""
         os.close(self.fd)
 
 
 def open_bus(interface: str, rx_filter, role: str = 'bridge'):
+    """名前(interface)に合わせてバスを開く(sim / serial:/dev/ttyACM0@115200 / can0 など)."""
     if interface == 'sim':
         return SimBus(role, rx_filter)
     if interface.startswith('serial:'):

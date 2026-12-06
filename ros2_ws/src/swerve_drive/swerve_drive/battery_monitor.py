@@ -33,12 +33,15 @@ from .console_state import WARN
 
 
 def positive_int(value):
+    """1 以上の整数なら None、だめなら理由(パラメータを変えるときの確認用)."""
     return None if isinstance(value, int) and value > 0 else '1 以上の整数にしてください'
 
 
 class BatteryMonitor(Node):
+    """バッテリーの電圧を見張り、低くなったら診断(/diagnostics)で知らせるノード."""
 
     def __init__(self):
+        """パラメータ(セルの数・注意と危険の電圧など)を読み、トピックとタイマーを用意する."""
         super().__init__('battery_monitor')
         p = self.declare_parameter
         self.cells = p('cells', 6).value
@@ -60,12 +63,14 @@ class BatteryMonitor(Node):
         })
 
     def on_battery(self, msg):
+        """電圧が届いたら、ならした値を更新する."""
         now = time.monotonic()
         if self.smoother.update(now, msg.voltage) is not None and msg.voltage > 0:
             self.received = now
             self.raw = msg.voltage
 
     def publish(self):
+        """タイマーで毎回: 電圧の状態(ふつう・注意・危険・届いていない)を診断に出す."""
         if self.received is None:
             return                  # 測る部品がない(まだ届いていない)
         voltage = self.smoother.value
@@ -86,6 +91,7 @@ class BatteryMonitor(Node):
 
 
 def main():
+    """ノードを起動する."""
     rclpy.init()
     node = BatteryMonitor()
     try:

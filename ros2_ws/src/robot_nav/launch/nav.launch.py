@@ -37,6 +37,7 @@ NAV_NODES = ['controller_server', 'planner_server', 'behavior_server', 'bt_navig
 
 
 def generate_launch_description():
+    """起動のときの引数と、起動するもの(ノード・読み込むファイル)の一覧を作る."""
     share = get_package_share_directory('robot_nav')
     params = LaunchConfiguration('params_file')
     # Nav2 は cmd_vel に出すので、cmd_vel_nav に名前を変える(手で操縦する方が優先されるように)

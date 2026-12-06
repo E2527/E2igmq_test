@@ -45,6 +45,7 @@ def answer_param(params, data):
 
 
 def main():
+    """STM32 のふりをする(指令を受け取り、速度がだんだん近づく状態を返す。実機なしで試す用)."""
     parser = argparse.ArgumentParser(description='CAN バス上の STM32 のふりをする')
     parser.add_argument('--ids', type=int, nargs='+', default=[1], help='基板の ID')
     parser.add_argument('--interface', default='sim', help='sim、または vcan0 / can0 など')

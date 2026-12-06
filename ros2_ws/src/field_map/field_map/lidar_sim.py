@@ -16,6 +16,7 @@ class GridMap:
     """地図のマス目(nav_msgs/OccupancyGrid と同じ並び: 左下から右へ、下の行から上へ)."""
 
     def __init__(self, width, height, resolution, origin_x, origin_y, cells):
+        """地図の大きさとマスの値から、通れないマスの表を作る(大きさがおかしければ ValueError)."""
         if width <= 0 or height <= 0 or resolution <= 0:
             raise ValueError('地図の大きさがおかしい')
         if len(cells) != width * height:
@@ -26,6 +27,7 @@ class GridMap:
         self.blocked = bytearray(1 if v >= OCCUPIED_AT else 0 for v in cells)
 
     def is_blocked(self, col, row):
+        """マス (col, row) が通れない(壁など)なら True."""
         return self.blocked[row * self.width + col] == 1
 
 

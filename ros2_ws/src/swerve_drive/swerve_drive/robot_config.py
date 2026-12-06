@@ -22,6 +22,8 @@ import yaml
 
 @dataclass(frozen=True)
 class Setting:
+    """コンソールで変えられる設定 1 つ(名前・説明・単位・その場で反映できるか)."""
+
     name: str           # パラメーターの名前
     label: str          # 説明(画面に出す)
     unit: str = ''
@@ -102,10 +104,12 @@ RESULT_TOPIC = '/robot_config/result'   # std_msgs/String の JSON {"node", "ok"
 
 
 def setting_names(node):
+    """そのノードの、変えられる設定の名前の一覧."""
     return [s.name for s in SETTINGS.get(node, ('', '', []))[2]]
 
 
 def find_setting(node, name):
+    """そのノードの設定 name(なければ None)."""
     for s in SETTINGS.get(node, ('', '', []))[2]:
         if s.name == name:
             return s
@@ -123,6 +127,7 @@ def config_dir():
 
 
 def override_path(node, directory=None):
+    """そのノードの設定を保存するファイルのパス."""
     return os.path.join(directory or config_dir(), f'{node}.yaml')
 
 
@@ -162,6 +167,7 @@ def load_overrides(node, text):
     out = {}
 
     def walk(prefix, d):
+        """入れ子の辞書を、「a.b.c」の名前の平らな辞書にする."""
         for key, value in d.items():
             name = f'{prefix}.{key}' if prefix else str(key)
             if isinstance(value, dict):
@@ -197,6 +203,7 @@ def parse_value(text, current):
 
 
 def format_value(value):
+    """設定の値を、ファイルに書く文字にする(true / 1.5 / [1, 2] など)."""
     if isinstance(value, bool):
         return 'true' if value else 'false'
     if isinstance(value, float):

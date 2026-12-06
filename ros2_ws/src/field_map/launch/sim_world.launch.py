@@ -22,6 +22,7 @@ from launch_ros.actions import Node
 
 
 def generate_launch_description():
+    """起動のときの引数と、起動するもの(ノード・読み込むファイル)の一覧を作る."""
     return LaunchDescription([
         DeclareLaunchArgument('field', default_value='example'),
         DeclareLaunchArgument('lidar', default_value='true'),

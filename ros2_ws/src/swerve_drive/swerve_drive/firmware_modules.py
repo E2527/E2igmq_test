@@ -25,8 +25,10 @@ from .sim_params import serve_params
 
 
 class FirmwareModules(Node):
+    """STM32 の代わり(シミュレーション): 本物のファームウェアの C のコードと、モーター・機構の模型を動かす."""
 
     def __init__(self):
+        """ファームウェアを読み込み、ユニットごとのトピックとタイマーを用意する."""
         super().__init__('firmware_modules')
         p = self.declare_parameter
         self.ids = list(p('device_ids', [1, 2, 3, 4]).value)
@@ -66,10 +68,12 @@ class FirmwareModules(Node):
             f'ID {self.ids} のモジュールを、{firmware_dir} のファームウェアで動かしています')
 
     def on_command(self, index, msg):
+        """ユニットへの指令 [向き, 速さ] を覚えておく(わざと止めた基板は受け取らない)."""
         if len(msg.data) >= 2 and not self.faults.dead(self.ids[index]):
             self.targets[index] = (time.monotonic(), float(msg.data[0]), float(msg.data[1]))
 
     def step(self):
+        """タイマーで毎回: ファームウェアを 1 周期ぶん動かして、状態(と本当の値)を出す."""
         now = time.monotonic()
         for i, (received, angle, speed) in enumerate(self.targets):
             running = now - received < self.timeout_s    # 指令が途切れたら止まる(ファームウェアと同じ)
@@ -80,12 +84,14 @@ class FirmwareModules(Node):
             self.true_pubs[i].publish(Float32MultiArray(data=out[2:]))
 
     def destroy_node(self):
+        """ファームウェアのシミュレーションを片付けてから終わる."""
         for sim in self.sims:
             sim.close()
         super().destroy_node()
 
 
 def main():
+    """ノードを起動する."""
     rclpy.init()
     node = FirmwareModules()
     try:

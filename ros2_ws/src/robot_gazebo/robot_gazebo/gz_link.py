@@ -47,12 +47,15 @@ LATCHED = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
 
 
 def yaw_of(q):
+    """クォータニオン q から向き(yaw)[rad] を求める."""
     return math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
 
 
 class GzLink(Node):
+    """Gazebo と今までのシミュレーションをつなぐノード(くわしくはファイルの先頭の説明)."""
 
     def __init__(self):
+        """パラメータを読み、トピック・タイマー・LiDAR の取り付け位置の TF を用意する."""
         super().__init__('gz_link')
         p = self.declare_parameter
         self.world = p('world', sdf.WORLD).value
@@ -89,11 +92,13 @@ class GzLink(Node):
         self.get_logger().info(f'Gazebo の世界 {self.world} のロボット {self.robot} とつなぎます')
 
     def seconds(self):
+        """今の時刻 [s]."""
         return self.get_clock().now().nanoseconds * 1e-9
 
     # ---- 足回り → Gazebo ----
 
     def on_odom(self, msg):
+        """足回りの速さに滑り・ずれを足して、Gazebo のロボットに送る."""
         tw = msg.twist.twist
         vx, vy, wz = gc.body_command(tw.linear.x, tw.linear.y, tw.angular.z,
                                      self.faults['slip'],
@@ -102,6 +107,7 @@ class GzLink(Node):
         self.last_odom = self.seconds()
 
     def send_cmd(self, vx, vy, wz):
+        """Gazebo のロボットに速さ (vx, vy, wz) を送る."""
         cmd = Twist()
         cmd.linear.x, cmd.linear.y, cmd.angular.z = float(vx), float(vy), float(wz)
         self.cmd_pub.publish(cmd)
@@ -116,6 +122,7 @@ class GzLink(Node):
     # ---- Gazebo → ROS ----
 
     def on_gz_pose(self, msg):
+        """Gazebo の本当の位置を /sim/gz_truth に出す(時刻は今に付け直す)."""
         out = PoseStamped()
         out.header.stamp = self.get_clock().now().to_msg()
         out.header.frame_id = 'map'
@@ -126,6 +133,7 @@ class GzLink(Node):
         self.truth_pub.publish(out)
 
     def on_scan(self, msg):
+        """Gazebo の LiDAR を /scan に出す(時刻と frame を付け直し、ばらつきを足す)."""
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = self.frame
         noise = self.faults.get('lidar_noise')
@@ -137,6 +145,7 @@ class GzLink(Node):
     # ---- シミュレーターから ----
 
     def on_faults(self, msg):
+        """わざと故障させる設定(滑り・ずれ・LiDAR のばらつき)を覚えておく."""
         try:
             data = json.loads(msg.data)
             noise = data.get('lidar_noise')
@@ -147,6 +156,7 @@ class GzLink(Node):
             self.faults = {'slip': 0.0, 'drift_deg_s': 0.0, 'lidar_noise': None}
 
     def on_teleport(self, msg):
+        """ロボットを止めて、Gazebo の中で置き直す."""
         p = msg.pose
         self.send_cmd(0.0, 0.0, 0.0)
         self.gz_service('set_pose', 'gz.msgs.Pose',
@@ -154,6 +164,7 @@ class GzLink(Node):
                                         yaw_of(p.orientation)))
 
     def on_obstacles(self, msg):
+        """Gazebo の障害物を全部消して、シミュレーターの一覧どおりに円柱を出し直す."""
         try:
             circles = [(float(c[0]), float(c[1]), float(c[2])) for c in json.loads(msg.data)]
         except (ValueError, TypeError, IndexError):
@@ -178,6 +189,7 @@ class GzLink(Node):
 
 
 def main():
+    """ノードを起動する."""
     rclpy.init()
     node = GzLink()
     try:

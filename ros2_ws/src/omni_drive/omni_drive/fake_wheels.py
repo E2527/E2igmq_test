@@ -20,8 +20,10 @@ from swerve_drive.sim_faults import SimFaults
 
 
 class FakeWheels(Node):
+    """STM32 の代わり(シミュレーション): 車輪の速さが、目標にだんだん近づくだけの簡単な模型."""
 
     def __init__(self):
+        """基板ごとのトピックとタイマーを用意する."""
         super().__init__('fake_wheels')
         self.boards = list(self.declare_parameter('boards', [1, 2]).value)
         self.time_constant = self.declare_parameter('time_constant', 0.1).value
@@ -42,10 +44,12 @@ class FakeWheels(Node):
         self.get_logger().info(f'ID {self.boards} の STM32(モーター 2 個)のふりをしています')
 
     def on_command(self, board, msg):
+        """基板への指令(目標の速さ 2 個)を覚えておく(わざと止めた基板は受け取らない)."""
         if len(msg.data) >= 2 and not self.faults.dead(board):
             self.targets[board] = (time.monotonic(), [float(msg.data[0]), float(msg.data[1])])
 
     def step(self):
+        """タイマーで毎回: 速さを目標に近づけて、状態を出す(指令が途切れたら止まる)."""
         now = time.monotonic()
         gain = min(1.0, self.dt / self.time_constant)
         for board, (received, target) in self.targets.items():
@@ -60,6 +64,7 @@ class FakeWheels(Node):
 
 
 def main():
+    """ノードを起動する."""
     rclpy.init()
     node = FakeWheels()
     try:

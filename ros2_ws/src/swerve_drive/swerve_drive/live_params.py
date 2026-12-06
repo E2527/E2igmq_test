@@ -18,6 +18,7 @@ def positive(value):
 
 
 def any_value(_value):
+    """どんな値でもよい(確かめない)."""
     return None
 
 
@@ -30,6 +31,7 @@ def signs(value):
 def attach(node, appliers):
     """変えられる設定を登録する(appliers は {名前: (確かめる関数(値) → 理由 / None, 使う関数(値))})."""
     def callback(params):
+        """全部の値を先に確かめ、1 つでもだめなら何も変えずに断る。よければ全部反映する."""
         for param in params:
             entry = appliers.get(param.name)
             if entry is not None:

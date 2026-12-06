@@ -18,6 +18,7 @@ from launch_ros.actions import Node
 
 
 def _bridge_node(context):
+    """bridge.yaml を読み、can_interface を指定されていれば上書きして stm_bridge を起動する."""
     config = os.path.join(get_package_share_directory('stm_bridge'), 'config', 'bridge.yaml')
     parameters = [config]
     interface = LaunchConfiguration('can_interface').perform(context)
@@ -33,6 +34,7 @@ def _bridge_node(context):
 
 
 def generate_launch_description():
+    """起動のときの引数と、起動するもの(ノード・読み込むファイル)の一覧を作る."""
     return LaunchDescription([
         DeclareLaunchArgument(
             'can_interface',

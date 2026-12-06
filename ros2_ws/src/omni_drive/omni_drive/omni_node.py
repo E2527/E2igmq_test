@@ -40,8 +40,10 @@ ODOM_TURN_STD = 0.2
 
 
 class OmniNode(Node):
+    """オムニの足回り: cmd_vel → 各車輪の速さ、STM32 の状態 → オドメトリ."""
 
     def __init__(self):
+        """パラメータ(車輪の位置・向き・基板とチャンネル)を読み、トピックとタイマーを用意する."""
         super().__init__('omni_drive')
         p = self.declare_parameter
         names = list(p('wheel_names', ['front_left', 'front_right', 'rear_left',
@@ -119,6 +121,7 @@ class OmniNode(Node):
     # ---- 受け取る ----
 
     def on_cmd_vel(self, msg):
+        """速度の指令を覚えておく(NaN・inf は捨てる)."""
         values = (msg.linear.x, msg.linear.y, msg.angular.z)
         if not all(math.isfinite(v) for v in values):
             self.get_logger().error(f'cmd_vel に NaN か inf が入っているので無視します: {values}',
@@ -128,6 +131,7 @@ class OmniNode(Node):
         self.cmd_time = time.monotonic()
 
     def on_state(self, board, msg):
+        """基板から届いた状態 [モーター 1 の速さ, モーター 2 の速さ] を覚えておく."""
         if len(msg.data) < 2 or not all(math.isfinite(v) for v in msg.data[:2]):
             self.get_logger().warn(f'stm{board}/state を無視します: {list(msg.data)}',
                                    throttle_duration_sec=1.0)
@@ -142,6 +146,7 @@ class OmniNode(Node):
                 for b, slot, sign in zip(self.wheel_ids, self.wheel_slots, self.wheel_signs)]
 
     def on_stop(self, msg):
+        """停止ボタン(/stop)の状態を覚えておく."""
         if msg.data != self.stopped:
             self.get_logger().warn('停止ボタンが押されました。止まります' if msg.data
                                    else '停止ボタンが解除されました')
@@ -177,6 +182,7 @@ class OmniNode(Node):
     # ---- 周期処理 ----
 
     def update(self):
+        """タイマーで毎回: 指令 → 各基板への指令を送り、届いた車輪の速さからオドメトリを進める."""
         now = time.monotonic()
         dt = now - self.last_update
         self.last_update = now
@@ -203,10 +209,12 @@ class OmniNode(Node):
         self.publish_markers(targets, measured)
 
     def late_devices(self, now):
+        """状態がしばらく届いていない基板の名前の一覧."""
         return [f'stm{b}' for b, s in self.states.items()
                 if s is None or now - s[0] > self.state_timeout_s]
 
     def check_states(self):
+        """状態が届いていない基板があれば、ログで知らせる."""
         late = self.late_devices(time.monotonic())
         if late:
             self.get_logger().warn(
@@ -216,6 +224,7 @@ class OmniNode(Node):
     # ---- 送る ----
 
     def publish_odometry(self, body):
+        """今の位置と速さを /odom と TF(odom → base_link)で出す."""
         x, y, yaw = self.pose
         stamp = self.get_clock().now().to_msg()
         qz, qw = math.sin(yaw / 2.0), math.cos(yaw / 2.0)
@@ -257,6 +266,7 @@ class OmniNode(Node):
         self.marker_pub.publish(markers)
 
     def arrow(self, marker_id, wheel, speed, rgba):
+        """rviz2 に出す車輪の矢印(向き = 進む向き、長さ = 速さ)を 1 本作る."""
         m = Marker()
         m.header.frame_id = self.base_frame
         m.ns = 'wheels'
@@ -275,6 +285,7 @@ class OmniNode(Node):
 
 
 def main():
+    """ノードを起動する(ros2 run omni_drive omni_node)."""
     rclpy.init()
     node = OmniNode()
     try:
