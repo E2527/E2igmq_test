@@ -177,6 +177,7 @@ def get_match(info):
 
 
 def set_match(info, duration, mirror):
+    """フィールドの情報 info に、試合の時間と赤・青の対称の決まりを書き込む."""
     match = dict(info.get('match') or {})
     match['duration_s'] = round(float(duration), 1)
     match['mirror'] = mirror
@@ -228,6 +229,7 @@ class Calibration:
     """
 
     def __init__(self, a, b):
+        """画像の座標 → フィールドの座標の変換を、複素数 a(縮尺と回転)と b(ずらし)で表す."""
         if abs(a) < 1e-12:
             raise ValueError('縮尺が 0 です(2 つの点が同じ位置)')
         self.a, self.b = complex(a), complex(b)
@@ -260,10 +262,12 @@ class Calibration:
         return cls(res, complex(ox, oy + height_px * res))
 
     def to_field(self, u, v):
+        """画像の点 (u, v)[px] → フィールドの点 (x, y)[m]."""
         f = self.a * complex(u, -v) + self.b
         return f.real, f.imag
 
     def to_pixel(self, x, y):
+        """フィールドの点 (x, y)[m] → 画像の点 (u, v)[px]."""
         p = (complex(x, y) - self.b) / self.a
         return p.real, -p.imag
 
@@ -274,14 +278,17 @@ class Calibration:
 
     @property
     def meters_per_pixel(self):
+        """1 px が何 m か."""
         return abs(self.a)
 
     @property
     def rotation_deg(self):
+        """画像がフィールドに対して何度回っているか."""
         return math.degrees(math.atan2(self.a.imag, self.a.real))
 
 
 def _r4(v):
+    """小数 4 桁に丸める(ファイルを読みやすくする)."""
     return round(v, 4)
 
 
@@ -335,6 +342,7 @@ def _component(grid, seen, r0, c0):
 
 
 def _component_to_shapes(cells, x0, y0, step, box_fill, tolerance, max_boxes):
+    """つながったマスのかたまりを、箱(ほぼ四角なら)か多角形にする."""
     r_min = min(r for r, _ in cells)
     r_max = max(r for r, _ in cells)
     c_min = min(c for _, c in cells)
@@ -408,6 +416,7 @@ def _simplify(points, tolerance):
 
 
 def _dp(points, tolerance):
+    """点の並びを、ずれが tolerance 以下になるように間引く(Douglas-Peucker 法)."""
     if len(points) <= 2:
         return points
     a, b = points[0], points[-1]
@@ -447,18 +456,22 @@ def _rectangles(cells):
 
 
 def _area(points):
+    """多角形の面積(左回りなら正、右回りなら負)."""
     return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1])) / 2
 
 
 def _cross(a, b, c):
+    """3 点 a → b → c の曲がり方(左なら正、右なら負)."""
     return (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
 
 
 def _dist2(a, b):
+    """2 点の距離の 2 乗."""
     return (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2
 
 
 def _line_distance(p, a, b):
+    """点 p と、a・b を通る直線との距離."""
     length = math.sqrt(_dist2(a, b))
     if length == 0:
         return math.sqrt(_dist2(p, a))

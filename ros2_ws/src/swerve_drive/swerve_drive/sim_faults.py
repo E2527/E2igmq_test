@@ -71,6 +71,7 @@ class SimFaults:
     """ノードの中で /sim/faults を受け取って持っておく(ROS を使う部分)."""
 
     def __init__(self, node):
+        """わざと故障させる設定(/sim/faults)を受け取るようにする."""
         from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
         from std_msgs.msg import String
         self.faults = dict(DEFAULTS)
@@ -80,6 +81,7 @@ class SimFaults:
         node.create_subscription(String, FAULT_TOPIC, self.on_msg, qos)
 
     def on_msg(self, msg):
+        """設定が届いたら覚えて、止める・NaN の基板が変わったらログに出す."""
         old = self.faults
         self.faults = parse_faults(msg.data)
         if self.faults['dead'] != old['dead'] or self.faults['nan'] != old['nan']:
@@ -88,7 +90,9 @@ class SimFaults:
                 f'NaN {sorted(self.faults["nan"]) or "なし"}')
 
     def dead(self, dev_id):
+        """その基板をわざと止めているなら True."""
         return dev_id in self.faults['dead']
 
     def state(self, dev_id, values):
+        """わざと故障させた状態にする(None なら、状態を出さない)."""
         return filter_state(self.faults, dev_id, values)

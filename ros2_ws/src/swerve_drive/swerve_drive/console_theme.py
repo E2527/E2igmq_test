@@ -50,12 +50,14 @@ def font(size, bold=False, spacing=0.0, scale=1.0):
 
 
 def color(hex_color, alpha=255):
+    """色(#rrggbb)と透明度から QColor を作る."""
     c = QColor(hex_color)
     c.setAlpha(alpha)
     return c
 
 
 def pen(hex_color, width=1.0, alpha=255, dashed=False):
+    """線の色・太さ・透明度・点線から QPen を作る(端と角は丸)."""
     p = QPen(color(hex_color, alpha), width)
     p.setCapStyle(Qt.RoundCap)
     p.setJoinStyle(Qt.RoundJoin)

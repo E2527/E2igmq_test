@@ -73,6 +73,7 @@ class _Sim:
     """C 側のシミュレーション 1 個(使い終わったら close する)."""
 
     def __init__(self, lib, handle, n_out):
+        """C のライブラリで作ったシミュレーション 1 個(handle)を包む."""
         if not handle:
             raise MemoryError('シミュレーションを作れませんでした')
         self._lib = lib
@@ -95,6 +96,7 @@ class _Sim:
         return self._lib.fw_store_open(self._handle, path.encode())
 
     def close(self):
+        """シミュレーションを片付ける(2 回呼んでもよい)."""
         if self._handle:
             self._lib.fw_destroy(self._handle)
             self._handle = None

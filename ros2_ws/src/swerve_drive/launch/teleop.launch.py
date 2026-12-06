@@ -34,6 +34,7 @@ from swerve_drive.robot_config import GAMEPAD_NODES, override_params
 
 
 def generate_launch_description():
+    """起動のときの引数と、起動するもの(ノード・読み込むファイル)の一覧を作る."""
     share = get_package_share_directory('swerve_drive')
     joy_config = os.path.join(share, 'config', 'joy.yaml')
     return LaunchDescription([

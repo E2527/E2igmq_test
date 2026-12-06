@@ -337,7 +337,9 @@ def _inside(points, x, y):
 
 
 def _segments_cross(a, b, c, d):
+    """線分 ab と線分 cd が交わる(端で触れるのも含む)なら True."""
     def side(p, q, r):
+        """点 r が、p → q の左なら正、右なら負、線の上なら 0."""
         return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
     d1, d2 = side(c, d, a), side(c, d, b)
     d3, d4 = side(a, b, c), side(a, b, d)

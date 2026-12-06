@@ -1,3 +1,9 @@
+/*
+ * CAN でつなぐときの通信(やり取りの決まりは can_node.h)。
+ *   受け取る: 0x100 + id … 指令(float を 0〜2 個)  /  0x300 + id … 設定値の頼みごと
+ *   送る    : 0x200 + id … 状態(決まった間隔で)  /  0x400 + id … 設定値の返事
+ * 受け取りは割り込み(can_node_on_rx_fifo0)、送るのはメインループ(can_node_update)
+ */
 #include "can_node.h"
 
 #include <string.h>
@@ -12,6 +18,7 @@ static uint8_t s_cmd_n;
 static uint32_t s_cmd_tick;
 static bool s_cmd_received;
 
+/* 送る状態(メインループが can_node_set_state で入れる) */
 static float s_state[CAN_NODE_MAX_FLOATS];
 static uint8_t s_state_n;
 
@@ -57,6 +64,7 @@ HAL_StatusTypeDef can_node_init(CAN_HandleTypeDef *hcan, uint8_t id)
     return st;
 }
 
+/* 次に送る状態を入れておく(送るのは can_node_update) */
 void can_node_set_state(const float *values, uint8_t n)
 {
     if (n > CAN_NODE_MAX_FLOATS) {
@@ -68,6 +76,10 @@ void can_node_set_state(const float *values, uint8_t n)
     __enable_irq();
 }
 
+/*
+ * 最後に届いた指令を読む。timeout_ms より古い(Pi が止まった・線が抜けた)なら 0 を返す
+ * → 呼ぶ側はモーターを止める(安全のため)
+ */
 uint8_t can_node_get_command(float *values, uint8_t max, uint32_t timeout_ms)
 {
     __disable_irq();
@@ -109,6 +121,7 @@ static void answer_param(void)
     }
 }
 
+/* メインループから何度も呼ぶ: 設定値の返事と、決まった間隔での状態の送信 */
 void can_node_update(void)
 {
     answer_param();
@@ -136,6 +149,7 @@ void can_node_update(void)
     HAL_CAN_AddTxMessage(s_hcan, &header, data, &mailbox);
 }
 
+/* 受け取りの割り込みから呼ぶ。たまっているフレームを全部読む */
 void can_node_on_rx_fifo0(CAN_HandleTypeDef *hcan)
 {
     if (hcan != s_hcan) {

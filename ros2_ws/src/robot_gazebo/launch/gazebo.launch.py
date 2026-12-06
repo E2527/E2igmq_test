@@ -26,6 +26,7 @@ OUT_DIR = '/tmp/robot_gazebo'
 
 
 def _setup(context):
+    """フィールドのファイルから世界(SDF)を作って書き出し、Gazebo・ブリッジ・gz_link を起動する."""
     from field_map import field as fm
     from robot_gazebo import sdf
     name = context.launch_configurations['field']
@@ -56,6 +57,7 @@ def _setup(context):
 
 
 def generate_launch_description():
+    """起動のときの引数(field / start / gui)を決める."""
     return LaunchDescription([
         DeclareLaunchArgument('field', default_value='example'),
         DeclareLaunchArgument('start', default_value=''),

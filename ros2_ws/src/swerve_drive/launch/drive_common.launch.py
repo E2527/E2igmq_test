@@ -30,6 +30,7 @@ def _not(name):
 
 
 def _include(package, file, arguments, condition=None):
+    """ほかのパッケージの起動ファイルを、引数を付けて読み込む(condition が合うときだけ)."""
     return IncludeLaunchDescription(
         PythonLaunchDescriptionSource(PathJoinSubstitution([FindPackageShare(package), 'launch',
                                                             file])),
@@ -37,6 +38,7 @@ def _include(package, file, arguments, condition=None):
 
 
 def generate_launch_description():
+    """起動のときの引数と、起動するもの(ノード・読み込むファイル)の一覧を作る."""
     sim, nav = LaunchConfiguration('sim'), LaunchConfiguration('nav')
     field, amcl = LaunchConfiguration('field'), LaunchConfiguration('amcl')
     return LaunchDescription([

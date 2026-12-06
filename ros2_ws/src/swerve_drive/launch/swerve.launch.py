@@ -101,6 +101,7 @@ def _resolve_imu(context):
 
 
 def generate_launch_description():
+    """起動のときの引数と、起動するもの(ノード・読み込むファイル)の一覧を作る."""
     share = get_package_share_directory('swerve_drive')
     swerve_config = os.path.join(share, 'config', 'swerve.yaml')
     rviz = LaunchConfiguration('rviz')

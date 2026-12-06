@@ -21,8 +21,10 @@ NEAR, CUT, STUCK = 'near', 'cut', 'stuck'
 
 
 class ReachMap:
+    """ロボットの中心がどこまで行けるか(壁から半径 radius 以上離れたマスで、つながっているところ)."""
 
     def __init__(self, grid, radius):
+        """置けないマスを決め、つながっているマスを調べておく."""
         self.grid = grid
         self.radius = radius
         w, h, res = grid.width, grid.height, grid.resolution
@@ -68,6 +70,7 @@ class ReachMap:
                                 queue.append(j)
 
     def cell(self, x, y):
+        """点 (x, y) のマス (列, 行)。地図の外なら None."""
         g = self.grid
         c = math.floor((x - g.origin_x) / g.resolution)
         r = math.floor((y - g.origin_y) / g.resolution)

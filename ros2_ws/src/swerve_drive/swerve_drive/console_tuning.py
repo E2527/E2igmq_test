@@ -64,8 +64,10 @@ def config_text(values):
 
 
 class TuneTab(QScrollArea):
+    """「調整」タブ: STM32 のゲインを読む・変える・保存する."""
 
     def __init__(self, node):
+        """画面を作る."""
         super().__init__()
         self.node = node
         self.setWidgetResizable(True)
@@ -173,6 +175,7 @@ class TuneTab(QScrollArea):
     # ---- 操作 ----
 
     def current_id(self):
+        """選んでいる基板の ID(なければ None)."""
         text = self.choice.currentText()
         return int(text[3:]) if text.startswith('stm') else None
 
@@ -188,6 +191,7 @@ class TuneTab(QScrollArea):
                 if i == dev_id or (kind and firmware_kind(snap_params.get(i, {})) == kind)]
 
     def read_all(self):
+        """選んでいる基板から、全部の設定値を読む."""
         dev_id = self.current_id()
         if dev_id is None:
             return
@@ -196,6 +200,7 @@ class TuneTab(QScrollArea):
         self.message = f'stm{dev_id} から読んでいます…'
 
     def send(self, param_id, value):
+        """値を基板に送る(「全部に送る」なら、同じ種類の全部の基板に)."""
         snap_params = self.node.state.snapshot(0.0, with_history=False).params
         targets = self.targets(snap_params)
         for dev_id in targets:
@@ -222,6 +227,7 @@ class TuneTab(QScrollArea):
     # ---- 表示(30 回/秒) ----
 
     def refresh(self, snap):
+        """画面を更新する(基板の一覧が変わったら選び直す)."""
         ids = sorted(r.dev_id for r in snap.stm_rows)
         if ids != self.ids:
             current = self.choice.currentText()

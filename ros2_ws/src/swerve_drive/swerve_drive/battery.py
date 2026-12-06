@@ -49,6 +49,7 @@ class Smoother:
     """
 
     def __init__(self, time_constant_s=2.0):
+        """時定数 time_constant_s 秒でならす(まだ値はない)."""
         self.tc = time_constant_s
         self.value = None
         self.last = None

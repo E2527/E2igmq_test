@@ -122,6 +122,7 @@ class ConsoleNode(Node):
     """ROS とのやり取り。受け取ったものは ConsoleState に入れる."""
 
     def __init__(self):
+        """パラメータを読み、トピック・サービス・自動操縦(Nav2)の口・タイマーを用意する."""
         super().__init__('robot_console')
         p = self.declare_parameter
         self.linear_speed = p('linear_speed', 0.5).value        # WASD の速さ [m/s]
@@ -198,9 +199,11 @@ class ConsoleNode(Node):
     # ---- 受け取る(ROS のスレッド) ----
 
     def on_cmd_vel(self, msg):
+        """速度の指令を覚えておく(表示用)."""
         self.state.on_cmd(msg.linear.x, msg.linear.y, msg.angular.z, time.monotonic())
 
     def on_odom(self, msg, filtered=False):
+        """オドメトリを覚えておく(IMU と合わせたものが届いている間は、そちらを使う)."""
         now = time.monotonic()
         if filtered:
             self.filtered_at = now
@@ -211,6 +214,7 @@ class ConsoleNode(Node):
                            twist.linear.x, twist.linear.y, twist.angular.z, time.monotonic())
 
     def on_markers(self, drive, msg):
+        """足回りの矢印(目標と実際)を覚えておく."""
         # 足回りのノードは、番号が偶数の矢印を「目標」、奇数を「実際」として出している
         targets, actuals = [], []
         for m in msg.markers:
@@ -220,6 +224,7 @@ class ConsoleNode(Node):
         self.state.on_arrows(drive, targets, actuals, time.monotonic())
 
     def on_diagnostics(self, msg):
+        """診断(/diagnostics)の各行を覚えておく."""
         now = time.monotonic()
         for status in msg.status:
             level = status.level
@@ -228,9 +233,11 @@ class ConsoleNode(Node):
                                      {v.key: v.value for v in status.values}, now)
 
     def on_stop(self, msg):
+        """停止ボタンの状態(ほかの画面やゲームパッドから)を覚えておく."""
         self.state.set_stop(msg.data, time.monotonic())
 
     def on_map(self, msg):
+        """地図を受け取って、表示と計算用に覚えておく."""
         info = msg.info
         self.state.on_map(info.width, info.height, info.resolution, info.origin.position.x,
                           info.origin.position.y, msg.data)
@@ -246,6 +253,7 @@ class ConsoleNode(Node):
         return tr.translation.x, tr.translation.y, yaw_of(tr.rotation)
 
     def on_scan(self, msg):
+        """距離センサー(LiDAR)の点を、ロボットから見た位置にして覚えておく."""
         # LiDAR の取り付け位置(TF の base_link → LiDAR)。分からなければ、ロボットの中心で前向き
         laser = self.lookup(self.base_frame, msg.header.frame_id) or (0.0, 0.0, 0.0)
         points = cs.scan_points(msg.ranges, msg.angle_min, msg.angle_increment,
@@ -253,6 +261,7 @@ class ConsoleNode(Node):
         self.state.on_scan(points, time.monotonic())
 
     def discover_stm(self):
+        """基板のトピック(stm<ID>/state など)を探して、見つけたら受け取りを始める."""
         for name, _types in self.get_topic_names_and_types():
             match = STM_TOPIC.match(name)
             if match is None or name in self.stm_subscribed:
@@ -271,6 +280,7 @@ class ConsoleNode(Node):
                     lambda msg, d=dev_id: self.on_param_reply(d, msg), 10)
 
     def on_amcl(self, msg):
+        """AMCL の位置の、ばらつきの大きさを覚えておく."""
         cov = msg.pose.covariance
         spread_m = math.sqrt(max(0.0, (cov[0] + cov[7]) / 2.0))
         self.state.on_amcl(spread_m, math.sqrt(max(0.0, cov[35])), time.monotonic())
@@ -279,14 +289,17 @@ class ConsoleNode(Node):
                  'lifecycle_manager_localization', 'lifecycle_manager_navigation')
 
     def on_rosout(self, msg):
+        """Nav2 のノードの注意・エラーのログを覚えておく(自動操縦の画面に出す)."""
         if msg.level >= Log.WARN and msg.name.split('.')[-1] in self.NAV_NODES:
             self.state.on_nav_log(msg.name.split('.')[-1], msg.msg, time.monotonic())
 
     def on_plan(self, msg):
+        """Nav2 が計画した道を覚えておく."""
         # 道は地図の座標(Nav2 の global_frame)で届く
         self.state.on_plan([(ps.pose.position.x, ps.pose.position.y) for ps in msg.poses])
 
     def on_param_reply(self, dev_id, msg):
+        """STM32 の設定値の返事を覚えておく(「調整」タブ用)."""
         if len(msg.data) >= 3:
             self.state.on_param_reply(dev_id, int(msg.data[0]), int(msg.data[1]), msg.data[2],
                                       time.monotonic())
@@ -306,6 +319,7 @@ class ConsoleNode(Node):
         return [node for node in robot_config.SETTINGS if node in names]
 
     def setting_client(self, node):
+        """ノードの設定を読み書きする口(動いていなければ知らせて None)."""
         client = self.setting_clients.get(node)
         if client is None:
             client = self.setting_clients[node] = AsyncParameterClient(self, node)
@@ -315,12 +329,14 @@ class ConsoleNode(Node):
         return client
 
     def fetch_settings(self, node):
+        """ノードの設定を読みにいく(届いたら覚える)."""
         client = self.setting_client(node)
         if client is None:
             return
         names = robot_config.setting_names(node)
 
         def done(future):
+            """読めた設定を覚えておく."""
             response = future.result()
             if response is None:
                 return
@@ -330,11 +346,13 @@ class ConsoleNode(Node):
         client.get_parameters(names).add_done_callback(done)
 
     def set_setting(self, node, name, value):
+        """ノードの設定を 1 つ変える(結果は設定タブに出す)."""
         client = self.setting_client(node)
         if client is None:
             return
 
         def done(future):
+            """変えた結果を、設定タブに出す."""
             response = future.result()
             result = response.results[0] if response is not None and response.results else None
             if result is None:
@@ -354,6 +372,7 @@ class ConsoleNode(Node):
         self.state.set_setting_message(node, '保存を頼みました…' if action == 'save' else '消すのを頼みました…')
 
     def on_store_result(self, msg):
+        """設定の保存の結果(config_store から)を、設定タブに出す."""
         try:
             data = json.loads(msg.data)
             self.state.set_setting_message(data['node'], ('' if data['ok'] else '失敗: ')
@@ -362,6 +381,7 @@ class ConsoleNode(Node):
             pass
 
     def on_field_info(self, msg):
+        """フィールドの情報(スタート位置・試合の時間など)を覚えておく."""
         try:
             self.state.on_field_info(json.loads(msg.data))
         except (ValueError, TypeError):
@@ -372,9 +392,11 @@ class ConsoleNode(Node):
         self.signal_pub.publish(String(data=str(text)))
 
     def on_joy(self, msg):
+        """ゲームパッドの入力を覚えておく."""
         self.state.on_joy(msg.axes, msg.buttons, time.monotonic())
 
     def update_odom_in_map(self):
+        """TF の map → odom を読み、オドメトリを地図の上に描けるようにする."""
         # 自分の位置を合わせる部品(AMCL など)がなければ、地図とオドメトリは同じとみなす
         pose = self.lookup(self.map_frame, self.odom_frame)
         if pose is None:
@@ -399,12 +421,14 @@ class ConsoleNode(Node):
         self.was_moving = moving
 
     def publish_stop(self, stop):
+        """停止ボタンを押す・はなす(押したら自動操縦も取り消す)."""
         self.state.set_stop(stop, time.monotonic())
         self.stop_pub.publish(Bool(data=stop))
         if stop:
             self.cancel_goal()
 
     def pose_stamped(self, x, y, yaw):
+        """地図の座標 (x, y, 向き) を、Nav2 に送る形(PoseStamped)にする."""
         msg = NavigateToPose.Goal().pose
         msg.header.frame_id = self.map_frame
         msg.header.stamp = self.get_clock().now().to_msg()
@@ -430,6 +454,7 @@ class ConsoleNode(Node):
 
     @staticmethod
     def point_name(index, count):
+        """経由地点の呼び方(最後はゴール)."""
         return 'ゴール' if index == count - 1 else f'{index + 1} 番目の経由地点'
 
     def route_problems(self, points, snap):
@@ -547,6 +572,7 @@ class ConsoleNode(Node):
                 self.send_stage(self.next_stages[0], self.next_stages[1:])
 
     def on_goal_response(self, serial, future):
+        """Nav2 がゴールを受け付けたか(古いゴールの返事なら、取り消すか無視する)."""
         handle = future.result()
         if serial != self.goal_serial:          # もっと新しいゴールを送ったか、やめたあと
             if serial == self.dropped_serial and handle is not None and handle.accepted:
@@ -561,12 +587,14 @@ class ConsoleNode(Node):
         handle.get_result_async().add_done_callback(lambda f: self.on_result(serial, f))
 
     def on_feedback(self, serial, feedback):
+        """Nav2 の途中経過(残りの距離など)を覚えておく."""
         if serial == self.goal_serial:
             fb = feedback.feedback
             self.state.on_nav_feedback(fb.distance_remaining, self.points_left,
                                        getattr(fb, 'number_of_recoveries', None))
 
     def on_result(self, serial, future):
+        """Nav2 の結果を受け取る。うそ成功なら同じ区間を送り直し、成功なら次の区間へ."""
         with self.nav_lock:
             if serial != self.goal_serial:
                 return
@@ -659,6 +687,7 @@ class ConsoleWindow(QMainWindow):
     SIDE_WIDTH = 550            # 右の欄の幅(タブが全部見える幅)
 
     def __init__(self, node):
+        """画面を作り、ROS の受け取りとは別に、決まった間隔で描き直すタイマーを用意する."""
         super().__init__()
         self.node = node
         self.keys = set()           # 押しているキー('w' など。Shift は 'shift')
@@ -702,6 +731,7 @@ class ConsoleWindow(QMainWindow):
         self.refresh()
 
     def make_toolbar(self):
+        """上の道具バー(停止ボタン・状態・試合のタイマーなど)を作る."""
         bar = QToolBar('操作')
         bar.setMovable(False)
         bar.setFocusPolicy(Qt.NoFocus)
@@ -756,6 +786,7 @@ class ConsoleWindow(QMainWindow):
         """シミュレーターなどが、表示を更新するところ(30 回/秒)."""
 
     def make_nav_tab(self):
+        """「自動操縦」タブを作る."""
         tab = QWidget()
         column = QVBoxLayout(tab)
         self.nav_label = QLabel('')
@@ -856,9 +887,11 @@ class ConsoleWindow(QMainWindow):
         return scroll
 
     def current_turn(self):
+        """選んでいる、向きの変え方."""
         return next(m for m, b in self.turn_buttons.items() if b.isChecked())
 
     def set_turn(self, mode):
+        """向きの変え方のボタンを選ぶ."""
         if mode in self.turn_buttons:
             self.turn_buttons[mode].setChecked(True)
 
@@ -867,6 +900,7 @@ class ConsoleWindow(QMainWindow):
         return next(m for m, b in self.pass_buttons.items() if b.isChecked())
 
     def set_waypoints(self, mode):
+        """経由地点の通り方のボタンを選ぶ."""
         if mode in self.pass_buttons:
             self.pass_buttons[mode].setChecked(True)
 
@@ -888,10 +922,12 @@ class ConsoleWindow(QMainWindow):
         return float(pose[0]), float(pose[1]), math.radians(float(pose[2]))
 
     def start_pick(self, mode, hint):
+        """地図をクリックして、点を選ぶ状態にする."""
         self.trail.set_pick_mode(mode)
         self.statusBar().showMessage(hint, 5000)
 
     def on_pose_picked(self, mode, x, y, yaw):
+        """地図で点を選んだ: 経由地点を足す・自分の位置を AMCL に教える."""
         if mode == 'goal':          # 経由地点を 1 つ足す(最後の点がゴール。Enter で走る)
             self.waypoints.append((x, y, yaw))
             self.update_points()
@@ -902,6 +938,7 @@ class ConsoleWindow(QMainWindow):
     # ---- 経由地点 ----
 
     def update_points(self):
+        """経由地点の表示を更新する(行けない点は赤にして、理由を出す)."""
         self.trail.waypoints = list(self.waypoints)
         # ロボットの大きさで行けない点は赤で印を付けて、理由を出す
         snap = self.node.state.snapshot(time.monotonic(), with_history=False)
@@ -933,15 +970,18 @@ class ConsoleWindow(QMainWindow):
         self.setFocus()
 
     def undo_point(self):
+        """最後の経由地点を消す."""
         if self.waypoints:
             self.waypoints.pop()
             self.update_points()
 
     def clear_points(self):
+        """経由地点を全部消す."""
         self.waypoints = []
         self.update_points()
 
     def update_amcl(self, snap):
+        """AMCL の状態の表示を更新する."""
         if snap.amcl_age is None or snap.amcl_age > 30.0:
             text = 'AMCL は動いていません(./sim.sh か ./console.sh amcl:=true で起動)'
         else:
@@ -956,6 +996,7 @@ class ConsoleWindow(QMainWindow):
             self.amcl_label.setText(text)
 
     def update_nav(self, snap):
+        """自動操縦の状態の表示を更新する(変わったときだけ)."""
         self.update_amcl(snap)
         key = (snap.nav_ready, snap.nav_phase, snap.nav_text,
                None if snap.nav_remaining is None else round(snap.nav_remaining, 1),
@@ -990,6 +1031,7 @@ class ConsoleWindow(QMainWindow):
         self.nav_detail.setText('\n'.join(lines))
 
     def make_graph_tab(self):
+        """「グラフ」タブを作る."""
         tab = QWidget()
         column = QVBoxLayout(tab)
         row = QHBoxLayout()
@@ -1004,6 +1046,7 @@ class ConsoleWindow(QMainWindow):
         return tab
 
     def update_graph_choices(self, snap):
+        """グラフで選べるもの(体の速さ・基板の値)の一覧を更新する."""
         keys = [('速さ: 前後', 'm/s', ('body', 0)), ('速さ: 左右', 'm/s', ('body', 1)),
                 ('速さ: 回転', 'rad/s', ('body', 2))]
         for row in snap.stm_rows:
@@ -1020,6 +1063,7 @@ class ConsoleWindow(QMainWindow):
             self.graph_choice.blockSignals(False)
 
     def update_graph(self, snap):
+        """選んでいるもののグラフを描き直す."""
         self.update_graph_choices(snap)
         index = self.graph_choice.currentIndex()
         if not (0 <= index < len(self.graph_keys)):
@@ -1037,6 +1081,7 @@ class ConsoleWindow(QMainWindow):
         self.plot.set_series(title, unit, points)
 
     def make_body(self):
+        """右側のタブ(操縦・自動操縦・設定・調整など)を作る."""
         tabs = QTabWidget()
         tabs.setFocusPolicy(Qt.NoFocus)
         tabs.tabBar().setFocusPolicy(Qt.NoFocus)
@@ -1090,6 +1135,7 @@ class ConsoleWindow(QMainWindow):
     # ---- 表示 ----
 
     def refresh(self):
+        """タイマーで毎回: 状態を写し取って、画面の全部を更新する."""
         if not rclpy.ok():
             self.close()
             return
@@ -1124,6 +1170,7 @@ class ConsoleWindow(QMainWindow):
             f'x {x:+.2f} m    y {y:+.2f} m    向き {math.degrees(yaw):+.0f}°    速さ {speed}')
 
     def update_header(self, snap):
+        """上の状態の表示(全体の状態・停止・電池)を更新する(変わったときだけ)."""
         power = next(((r.level, r.message) for r in snap.rows if r.name == battery.DIAG_NAME),
                      None)
         key = (snap.level, snap.summary, snap.stopped, snap.drive, power)
@@ -1181,6 +1228,7 @@ class ConsoleWindow(QMainWindow):
         super().changeEvent(event)
 
     def send_keys(self):
+        """押しているキーから速度の指令を作って送る."""
         moving = {k for k in self.keys if k in KEY_DIRECTIONS}
         self.node.publish_keys(moving, 'shift' in self.keys)
 
@@ -1191,6 +1239,7 @@ class ConsoleWindow(QMainWindow):
 
 
 def spin(node):
+    """ROS の受け取りを回し続ける(画面とは別のスレッドで)."""
     try:
         rclpy.spin(node)
     except ExternalShutdownException:   # 終了するとき
@@ -1198,6 +1247,7 @@ def spin(node):
 
 
 def main(node_class=None, window_class=None):
+    """ロボットコンソールを起動する(シミュレーターは node_class・window_class を差し替えて使う)."""
     rclpy.init()
     app = QApplication(sys.argv[:1])
     # 画面の処理の中でエラーが起きても、アプリごと落ちないようにする(内容は表示する)

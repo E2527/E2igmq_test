@@ -47,12 +47,15 @@ TF_STATIC_QOS = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
 
 def yaw_of(q):
+    """クォータニオン q から向き(yaw)[rad] を求める."""
     return math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
 
 
 class SimWorld(Node):
+    """シミュレーションの世界: 本当の位置を持ち、置き直し・TF(map → odom)・/sim/truth を受け持つ."""
 
     def __init__(self):
+        """パラメータ(フィールド・スタート位置など)を読み、トピックとタイマーを用意する."""
         super().__init__('sim_world')
         p = self.declare_parameter
         self.path = fm.resolve_field_path(p('field', 'example').value)
@@ -118,6 +121,7 @@ class SimWorld(Node):
         self.poses_pub.publish(String(data=json.dumps(text, ensure_ascii=False)))
 
     def on_faults(self, msg):
+        """わざと故障させる設定のうち、滑りと向きのずれを覚えておく."""
         try:
             data = json.loads(msg.data)
             self.faults = {'slip': float(data.get('slip', 0.0)),
@@ -126,6 +130,7 @@ class SimWorld(Node):
             self.faults = {'slip': 0.0, 'drift_deg_s': 0.0}
 
     def on_odom(self, msg):
+        """オドメトリの動きに滑り・ずれ・ばらつきを足して、本当の位置を進める."""
         pose = msg.pose.pose
         odom = (pose.position.x, pose.position.y, yaw_of(pose.orientation))
         now = self.get_clock().now().nanoseconds * 1e-9
@@ -152,6 +157,7 @@ class SimWorld(Node):
         self.tracker.set_truth(truth)
 
     def on_teleport(self, msg):
+        """ロボットを置き直す(シミュレーターの「置き直す」や動作チェックから)."""
         pose = msg.pose
         target = (pose.position.x, pose.position.y, yaw_of(pose.orientation))
         self.teleport_target, self.external_since = target, self.seconds()
@@ -163,6 +169,7 @@ class SimWorld(Node):
             self.initial_due += [self.seconds(), self.seconds() + 1.0]
 
     def seconds(self):
+        """今の時刻 [s]."""
         return self.get_clock().now().nanoseconds * 1e-9
 
     def send_initial_pose(self):
@@ -188,6 +195,7 @@ class SimWorld(Node):
         self.initial_pub.publish(msg)
 
     def send_map_to_odom(self):
+        """TF の map → odom を出す(変わったときだけ)."""
         if not self.publish_tf:
             return
         x, y, yaw = self.tracker.map_from_odom
@@ -202,6 +210,7 @@ class SimWorld(Node):
         self.tf_pub.publish(TFMessage(transforms=[t]))
 
     def publish_truth(self):
+        """本当の位置を /sim/truth に出す."""
         truth = self.tracker.truth
         if truth is None:
             return
@@ -215,6 +224,7 @@ class SimWorld(Node):
 
 
 def main():
+    """ノードを起動する."""
     rclpy.init()
     node = SimWorld()
     try:

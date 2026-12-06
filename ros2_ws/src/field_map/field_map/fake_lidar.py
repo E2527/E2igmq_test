@@ -44,12 +44,15 @@ MAP_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
 
 
 def yaw_of(q):
+    """クォータニオン q から向き(yaw)[rad] を求める."""
     return math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
 
 
 class FakeLidar(Node):
+    """LiDAR の代わり(シミュレーション): 地図(lidar_map)と障害物に向けて光線を飛ばし、/scan を作る."""
 
     def __init__(self):
+        """パラメータ(届く距離・角度の間隔・取り付け位置など)を読み、トピックとタイマーを用意する."""
         super().__init__('fake_lidar')
         p = self.declare_parameter
         self.range_max = p('range_max', 12.0).value
@@ -81,6 +84,7 @@ class FakeLidar(Node):
         self.create_timer(1.0 / p('rate_hz', 10.0).value, self.tick)
 
     def publish_laser_tf(self):
+        """取り付け位置の TF(base_link → laser)を出す(1 回だけでよい)."""
         self.static_tf = StaticTransformBroadcaster(self)
         t = TransformStamped()
         t.header.stamp = self.get_clock().now().to_msg()
@@ -91,6 +95,7 @@ class FakeLidar(Node):
         self.static_tf.sendTransform(t)
 
     def on_map(self, msg):
+        """光線用の地図(lidar_map)を受け取って、光線の計算に使う形にする."""
         try:
             self.grid = ls.GridMap(msg.info.width, msg.info.height, msg.info.resolution,
                                    msg.info.origin.position.x, msg.info.origin.position.y,
@@ -99,14 +104,17 @@ class FakeLidar(Node):
             self.get_logger().error(f'地図が使えません: {e}')
 
     def on_odom(self, msg):
+        """オドメトリの位置を覚えておく(本当の位置がないときに使う)."""
         pose = msg.pose.pose
         self.odom_pose = (pose.position.x, pose.position.y, yaw_of(pose.orientation))
 
     def on_truth(self, msg):
+        """本当の位置(/sim/truth)を覚えておく."""
         p = msg.pose
         self.truth = (time.monotonic(), (p.position.x, p.position.y, yaw_of(p.orientation)))
 
     def on_obstacles(self, msg):
+        """シミュレーターで置いた障害物(円の一覧)を覚えておく."""
         try:
             self.circles = [(float(c[0]), float(c[1]), max(0.01, float(c[2])))
                             for c in json.loads(msg.data)]
@@ -114,6 +122,7 @@ class FakeLidar(Node):
             self.circles = []
 
     def on_faults(self, msg):
+        """わざと故障させる設定のうち、LiDAR のばらつきを覚えておく."""
         try:
             noise = json.loads(msg.data).get('lidar_noise')
             self.noise_override = None if noise is None else max(0.0, float(noise))
@@ -133,6 +142,7 @@ class FakeLidar(Node):
             return self.odom_pose
 
     def tick(self):
+        """タイマーで毎回: ロボットの位置から全部の向きに光線を飛ばし、/scan を出す."""
         pose = self.robot_pose()
         if self.grid is None or pose is None:
             if not self.warned:
@@ -160,6 +170,7 @@ class FakeLidar(Node):
 
 
 def main():
+    """ノードを起動する."""
     rclpy.init()
     node = FakeLidar()
     try:

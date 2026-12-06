@@ -34,16 +34,19 @@ class _View(QWidget):
     BASE_MIN = (200, 200)       # 倍率 1 のときの、いちばん小さい大きさ
 
     def __init__(self):
+        """空の状態と、倍率 1 で作る."""
         super().__init__()
         self.snap = cs.Snapshot()
         self.k = 1.0                # ウィンドウの大きさに合わせた倍率
         self.set_scale(1.0)
 
     def set_snapshot(self, snap):
+        """表示する状態を入れ替えて、描き直す."""
         self.snap = snap
         self.update()
 
     def set_scale(self, k):
+        """ウィンドウの大きさに合わせた倍率を変えて、描き直す."""
         self.k = k
         self.setMinimumSize(round(self.BASE_MIN[0] * k), round(self.BASE_MIN[1] * k))
         self.update()
@@ -57,6 +60,7 @@ class _View(QWidget):
         return self.height() / self.k
 
     def painter(self):
+        """なめらかに描く設定をした QPainter を作る."""
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.TextAntialiasing)
@@ -73,6 +77,7 @@ class RobotView(_View):
     BOTTOM = 22.0       # 下の凡例の高さ
 
     def __init__(self, max_linear, max_angular):
+        """速さの目盛りの最大(前後・左右 [m/s]、回転 [rad/s])を覚えて作る."""
         super().__init__()
         self.max_linear = max_linear
         self.max_angular = max_angular
@@ -106,6 +111,7 @@ class RobotView(_View):
         scale = side * 0.25 / max(half_x, half_y)          # [m] → [画面の点]
 
         def point(x, y):
+            """ロボットの座標 (x 前, y 左) → 画面の点(上が前)."""
             return QPointF(cx - y * scale, cy - x * scale)
 
         # 車体
@@ -134,6 +140,7 @@ class RobotView(_View):
         longest = side * 0.17
 
         def tip(a):
+            """矢印の先の点(長さは速さに合わせる)."""
             ratio = max(0.0, min(1.0, (a.length - 0.035) / 0.2))
             length = 14.0 + ratio * longest
             start = point(a.x, a.y)
@@ -217,6 +224,7 @@ class RobotView(_View):
         p.drawEllipse(center, 3.2, 3.2)
 
     def draw_legend(self, p, h):
+        """下に凡例(実際・目標などの線の見本)を描く."""
         p.setFont(th.font(8))
         x, y = 2.0, h - 9.0
         for label, hex_color, dashed in (('実際', th.GOOD, False), ('目標', th.TEXT, True),
@@ -250,6 +258,7 @@ class TrailView(_View):
     pointPicked = pyqtSignal(float, float)          # 地図をクリックした (x, y)
 
     def __init__(self):
+        """地図・LiDAR などを全部表示する設定で作る."""
         super().__init__()
         self.show_map = True
         self.show_scan = True
@@ -359,6 +368,7 @@ class TrailView(_View):
         scale = min((h - 34.0) / span_x, (w - 12.0) / span_y)
 
         def point(px, py):
+            """地図の座標 → 画面の点(上が x の正の向き)."""
             return QPointF(w / 2.0 - (py - mid_y) * scale, (h - 22.0) / 2.0 - (px - mid_x) * scale)
 
         self.view = (mid_x, mid_y, scale)
@@ -568,6 +578,7 @@ class LidarView(_View):
         ring = next((s for s in self.RING_STEPS if reach / s <= 6), self.RING_STEPS[-1])
 
         def point(px, py):
+            """ロボットから見た座標 → 画面の点(上が前)."""
             return QPointF(cx - py * scale, cy - px * scale)
 
         p.setBrush(Qt.NoBrush)
@@ -610,6 +621,7 @@ class SpeedGauges(_View):
     MAX_ROW_H = 96.0
 
     def __init__(self, max_linear, max_angular):
+        """前後・左右・回転の 3 本の目盛りを作る."""
         super().__init__()
         self.rows = (('前後', 'm/s', max_linear), ('左右', 'm/s', max_linear),
                      ('回転', 'rad/s', max_angular))
@@ -679,6 +691,7 @@ class KeyPad(_View):
     FOOTER = 26.0
 
     def __init__(self, hint=''):
+        """キーが何も押されていない状態で作る(hint は下に出す説明)."""
         super().__init__()
         self.active = set()         # 押しているキー('w' など。Shift は 'shift')
         self.focused = False        # このウィンドウが選ばれているか
@@ -687,6 +700,7 @@ class KeyPad(_View):
         self.mouse_key = None
 
     def set_keys(self, active, focused, stopped):
+        """押しているキー・選ばれているか・停止中かを入れ替えて、描き直す."""
         self.active = set(active)
         self.focused = focused
         self.stopped = stopped
@@ -776,6 +790,7 @@ class StatusList(_View):
     ROW_H = 28.0
 
     def set_scale(self, k):
+        """倍率に合わせて高さを変えて、描き直す."""
         self.k = k
         self.setFixedHeight(round(self.ROW_H * 4 * k))
         self.update()
@@ -801,6 +816,7 @@ class StatusList(_View):
             self.draw_row(p, row, x, y, column_w)
 
     def draw_row(self, p, row, x, y, width):
+        """状態の 1 行(色の丸・名前・知らせ)を描く."""
         mid = y + self.ROW_H / 2.0
         hex_color = th.LEVEL_COLOR[row.level]
         p.setPen(Qt.NoPen)
@@ -846,10 +862,12 @@ class TimePlot(_View):
     WINDOW_S = 20.0
 
     def __init__(self):
+        """空のグラフを作る."""
         super().__init__()
         self.title, self.unit, self.points = '', '', []
 
     def set_series(self, title, unit, points):
+        """グラフの名前・単位・点の並びを入れ替えて、描き直す."""
         self.title, self.unit, self.points = title, unit, points
         self.update()
 
@@ -863,6 +881,7 @@ class TimePlot(_View):
         t_end = self.points[-1][0] if self.points else 0.0
 
         def point(t, v):
+            """(時刻, 値) → 画面の点."""
             return QPointF(left + (1.0 - (t_end - t) / self.WINDOW_S) * pw,
                            top + ph / 2.0 - v / span * ph / 2.0)
 
@@ -921,6 +940,7 @@ class StmTable(QTableWidget):
     HEADERS = ('STM32', '指令 Pi → STM32', '状態 STM32 → Pi', '回/秒\n指令 / 状態', '最後に\n届いてから')
 
     def __init__(self):
+        """列の見出しだけの空の表を作る."""
         super().__init__(0, len(self.HEADERS))
         self.setHorizontalHeaderLabels(self.HEADERS)
         self.verticalHeader().setVisible(False)
@@ -934,9 +954,11 @@ class StmTable(QTableWidget):
 
     @staticmethod
     def values_text(values):
+        """値の並びを「+0.12, -0.34」のような文字にする(なければ --)."""
         return ', '.join(f'{v:+.2f}' for v in values) if values else '--'
 
     def set_snapshot(self, snap):
+        """基板ごとの指令と状態で、表を更新する."""
         rows = snap.stm_rows
         if self.rowCount() != len(rows):
             self.setRowCount(len(rows))

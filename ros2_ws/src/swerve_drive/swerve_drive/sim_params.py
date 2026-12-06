@@ -20,6 +20,7 @@ def serve_params(node, sims):
         pub = node.create_publisher(Float32MultiArray, f'stm{dev_id}/param_reply', 10)
 
         def on_request(msg, sim=sim, pub=pub, dev_id=dev_id):
+            """設定値の頼みごとを、ファームウェアのシミュレーションに渡して、返事を出す."""
             try:
                 request = protocol.request_from_list(list(msg.data))
             except ValueError as e:

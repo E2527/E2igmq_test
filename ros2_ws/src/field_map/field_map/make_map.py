@@ -15,6 +15,7 @@ from . import field as fm
 
 
 def main(argv=None):
+    """フィールドのファイルから地図を作って、表示する・書き出す(ros2 run field_map make_map)."""
     parser = argparse.ArgumentParser(description='フィールドのファイルから地図を作る')
     parser.add_argument('field', help='fields/ の中の名前(例: example)か、ファイルのパス')
     parser.add_argument('-o', '--output', help='書き出す先(拡張子なし)。なければ表示だけ')

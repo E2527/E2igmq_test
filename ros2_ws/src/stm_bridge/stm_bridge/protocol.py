@@ -71,26 +71,31 @@ PARAM_STATUS_TEXT = {
 
 
 def _check_device_id(dev_id):
+    """基板の ID が使える範囲か確かめる(だめなら ValueError)."""
     if not 1 <= dev_id <= MAX_DEVICE_ID:
         raise ValueError(f'基板の ID は 1〜{MAX_DEVICE_ID} で指定してください({dev_id})')
 
 
 def command_id(dev_id: int) -> int:
+    """基板 dev_id への指令の CAN ID(0x100 + ID)."""
     _check_device_id(dev_id)
     return COMMAND_BASE + dev_id
 
 
 def state_id(dev_id: int) -> int:
+    """基板 dev_id から届く状態の CAN ID(0x200 + ID)."""
     _check_device_id(dev_id)
     return STATE_BASE + dev_id
 
 
 def param_request_id(dev_id: int) -> int:
+    """基板 dev_id への設定値の頼みごとの CAN ID(0x300 + ID)."""
     _check_device_id(dev_id)
     return PARAM_REQUEST_BASE + dev_id
 
 
 def param_reply_id(dev_id: int) -> int:
+    """基板 dev_id から届く設定値の返事の CAN ID(0x400 + ID)."""
     _check_device_id(dev_id)
     return PARAM_REPLY_BASE + dev_id
 
@@ -117,6 +122,7 @@ def unpack_param_request(data: bytes):
 
 
 def pack_param_reply(param_id: int, status: int, value: float) -> bytes:
+    """設定値の返事 [番号, 結果, 0, 0, 値(float)] の 8 バイトを作る(テスト・fake_stm 用)."""
     return struct.pack('<BB2xf', param_id, status, value)
 
 
@@ -147,12 +153,14 @@ def device_of(can_id: int, base: int):
 
 
 def pack_floats(values) -> bytes:
+    """数(float)の並びを、CAN のデータ(1 個 4 バイト、リトルエンディアン)にする."""
     if len(values) > MAX_FLOATS:
         raise ValueError(f'CAN の 1 メッセージに入る float は {MAX_FLOATS} 個までです({len(values)} 個)')
     return struct.pack(f'<{len(values)}f', *values)
 
 
 def unpack_floats(data: bytes) -> list:
+    """CAN のデータを float の並びに戻す."""
     if len(data) % 4 != 0:
         raise ValueError(f'float32 の並びとして読めない長さです({len(data)} バイト)')
     return list(struct.unpack(f'<{len(data) // 4}f', data))

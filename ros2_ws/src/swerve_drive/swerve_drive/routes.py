@@ -36,6 +36,8 @@ class RouteError(ValueError):
 
 @dataclass
 class Route:
+    """試合の手順 1 つ(名前・チーム・回り方・やることの並び)."""
+
     name: str = '新しい手順'
     team: str = 'red'
     turn: str = 'moving'
@@ -46,6 +48,7 @@ class Route:
 # ---- 読み書き ----
 
 def _step_from_yaml(item):
+    """ファイルの 1 つのやること(go / wait / signal)を読む。おかしければ RouteError."""
     kind = item.get('type')
     if kind == GO:
         points = [(float(p[0]), float(p[1]), math.radians(float(p[2]) if len(p) > 2 else 0.0))
@@ -82,6 +85,7 @@ def load_route(text):
 
 
 def dump_route(route):
+    """手順を、ファイルに書く形(角度は度、小数は丸める)にする."""
     steps = []
     for step in route.steps:
         if step['type'] == GO:
@@ -157,6 +161,7 @@ def list_routes(directory=None):
 
 
 def route_path(name, directory=None):
+    """手順の名前から、保存するファイルのパスを作る(使えない文字は取る)."""
     safe = ''.join(ch for ch in name if ch not in '/\\:*?"<>|').strip() or 'route'
     return os.path.join(directory or routes_dir(), safe + '.yaml')
 
@@ -176,6 +181,7 @@ class RouteRunner:
     RUNNING_PHASES = ('sending', 'running', 'canceling')
 
     def __init__(self):
+        """何も走らせていない状態から始める."""
         self.steps = []
         self.index = -1
         self.active = False
@@ -184,6 +190,7 @@ class RouteRunner:
         self.wait_until = None
 
     def start(self, steps):
+        """やることの並びを、1 つ目から順に始める."""
         self.steps = list(steps)
         self.index = -1
         self.active = bool(self.steps)
@@ -191,6 +198,7 @@ class RouteRunner:
         self.wait_until = None
 
     def stop(self):
+        """途中でやめる."""
         self.active = False
         self.waiting_nav = False
 
@@ -199,6 +207,7 @@ class RouteRunner:
         return (self.index + 1 if self.active else 0), len(self.steps)
 
     def update(self, now, nav_phase):
+        """1 回分進める。返すのは、してほしいことの一覧(goal を送る・合図を出すなど)."""
         actions = []
         if not self.active:
             return actions
@@ -237,31 +246,38 @@ class RouteRunner:
 # ---- 試合のタイマー ----
 
 class MatchTimer:
+    """試合の残り時間のタイマー(止めたり、また動かしたりできる)."""
 
     def __init__(self, duration_s=180.0):
+        """試合の時間 duration_s 秒のタイマーを、止めた状態で作る."""
         self.duration_s = float(duration_s)
         self.started = None         # 動かし始めた時刻(止まっていれば None)
         self.used = 0.0             # 止めるまでに使った時間 [s]
 
     @property
     def running(self):
+        """動いているなら True."""
         return self.started is not None
 
     def start(self, now):
+        """動かす(もう動いていれば何もしない)."""
         if self.started is None:
             self.started = now
 
     def pause(self, now):
+        """止める(使った時間は覚えておく)."""
         if self.started is not None:
             self.used += now - self.started
             self.started = None
 
     def reset(self, duration_s=None):
+        """はじめに戻す(duration_s があれば時間も変える)."""
         if duration_s is not None:
             self.duration_s = float(duration_s)
         self.started, self.used = None, 0.0
 
     def remaining(self, now):
+        """残り時間 [s](0 より小さくはならない)."""
         used = self.used + (now - self.started if self.started is not None else 0.0)
         return max(0.0, self.duration_s - used)
 

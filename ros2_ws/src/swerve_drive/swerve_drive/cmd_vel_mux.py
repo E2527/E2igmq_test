@@ -24,8 +24,10 @@ from .cmd_mux import CmdMux
 
 
 class CmdVelMux(Node):
+    """手での操縦(teleop)と自動操縦(nav)の指令を、手のほうを優先して cmd_vel に出すノード."""
 
     def __init__(self):
+        """パラメータを読み、トピックとタイマーを用意する."""
         super().__init__('cmd_vel_mux')
         p = self.declare_parameter
         # 手で操縦する指令がこれだけ途切れたら、自動操縦にもどす [s]
@@ -48,14 +50,17 @@ class CmdVelMux(Node):
         })
 
     def on_input(self, name, msg):
+        """指令が届いたら、今通すものなら cmd_vel に出す."""
         if self.mux.on_input(name, time.monotonic()):
             self.pub.publish(msg)
 
     def publish_active(self):
+        """今どちらの指令を通しているかを出す(コンソールの表示用)."""
         self.active_pub.publish(String(data=self.mux.active(time.monotonic()) or ''))
 
 
 def main():
+    """ノードを起動する."""
     rclpy.init()
     node = CmdVelMux()
     try:

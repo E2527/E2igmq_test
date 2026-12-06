@@ -56,6 +56,7 @@ class SimulatorNode(rc.ConsoleNode):
     """ロボットコンソールのノード + シミュレーションとのやり取り."""
 
     def __init__(self):
+        """ロボットコンソールのノードに、置き直し・故障・障害物のトピックを足す."""
         super().__init__()
         self.start_poses = {}
         self.teleport_pub = self.create_publisher(PoseStamped, '/sim/teleport', 10)
@@ -66,11 +67,13 @@ class SimulatorNode(rc.ConsoleNode):
         self.create_subscription(String, '/sim/start_poses', self.on_start_poses, LATCHED)
 
     def on_truth(self, msg):
+        """本当の位置(/sim/truth)を覚えておく."""
         p = msg.pose
         self.state.set_truth(p.position.x, p.position.y, rc.yaw_of(p.orientation),
                              time.monotonic())
 
     def on_start_poses(self, msg):
+        """フィールドのスタート位置の一覧を覚えておく."""
         try:
             data = json.loads(msg.data)
             self.start_poses = {str(k): (float(v[0]), float(v[1]), math.radians(float(v[2])))
@@ -79,6 +82,7 @@ class SimulatorNode(rc.ConsoleNode):
             self.start_poses = {}
 
     def teleport(self, x, y, yaw):
+        """ロボットを (x, y, 向き) に置き直すように頼む."""
         msg = PoseStamped()
         msg.header.frame_id = 'map'
         msg.header.stamp = self.get_clock().now().to_msg()
@@ -95,9 +99,11 @@ class SimulatorNode(rc.ConsoleNode):
         self.battery_pub.publish(msg)
 
     def publish_faults(self, faults):
+        """わざと故障させる設定を出す."""
         self.faults_pub.publish(String(data=sf.dump_faults(faults)))
 
     def publish_obstacles(self, circles):
+        """障害物の一覧(円 [x, y, 半径])を出す."""
         self.obstacles_pub.publish(String(data=json.dumps([list(c) for c in circles])))
 
 
@@ -108,6 +114,7 @@ class SimulatorWindow(rc.ConsoleWindow):
     SIDE_WIDTH = 690            # 「シミュレーション」のタブの分だけ広くする
 
     def __init__(self, node):
+        """ロボットコンソールの画面に、シミュレーションの部品を足す."""
         self.obstacles = []
         self.fault_boxes = {}       # (ID, 'dead' / 'nan') → チェックボックス
         self.pose_buttons = {}      # スタート位置の名前 → ボタン
@@ -122,6 +129,7 @@ class SimulatorWindow(rc.ConsoleWindow):
     # ---- 部品 ----
 
     def extra_toolbar(self, bar):
+        """道具バーに「シミュレーション」の印と、動作チェックの進み具合・注意の表示を足す."""
         bar.addSeparator()
         self.sim_badge = QLabel('  シミュレーション  ')
         self.sim_badge.setStyleSheet(f'background: {th.ACCENT_2}; color: white; font-weight: bold;'
@@ -136,6 +144,7 @@ class SimulatorWindow(rc.ConsoleWindow):
         bar.addWidget(self.warn_label)
 
     def extra_tabs(self, tabs):
+        """「シミュレーション」タブ(置く・故障・障害物・動作チェック)を足す."""
         page = QWidget()
         column = QVBoxLayout(page)
 
@@ -212,6 +221,7 @@ class SimulatorWindow(rc.ConsoleWindow):
         tabs.setCurrentWidget(scroll)
 
     def make_check_group(self):
+        """動作チェックの部分(ケースの選択・進み具合・結果の表)を作る."""
         group = QGroupBox('動作チェック(自動操縦の 16 ケースを自動で走らせる。./sim.sh nav で)')
         layout = QVBoxLayout(group)
         top = QHBoxLayout()
@@ -254,6 +264,7 @@ class SimulatorWindow(rc.ConsoleWindow):
 
     @staticmethod
     def spin(low, high, value, step, suffix, decimals=2):
+        """数を入れる箱を作る."""
         box = QDoubleSpinBox()
         box.setRange(low, high)
         box.setDecimals(decimals)
@@ -274,6 +285,7 @@ class SimulatorWindow(rc.ConsoleWindow):
             self.after_teleport()
 
     def on_pose_picked(self, mode, x, y, yaw):
+        """地図で点を選んだ: ロボットを置くモードなら置き直す."""
         if mode == 'pose':
             self.node.teleport(x, y, yaw)
             self.after_teleport()
@@ -281,16 +293,19 @@ class SimulatorWindow(rc.ConsoleWindow):
             super().on_pose_picked(mode, x, y, yaw)
 
     def after_teleport(self):
+        """置き直したあと: 軌跡を消して、キー操作をこの画面に戻す."""
         self.node.state.clear_trail()       # 前の場所からの軌跡は残さない
         self.setFocus()
 
     def on_point_picked(self, x, y):
+        """地図をクリックした場所に障害物を置く."""
         self.obstacles.append((round(x, 3), round(y, 3), round(self.obstacle_radius.value(), 3)))
         self.trail.obstacles = list(self.obstacles)
         self.node.publish_obstacles(self.obstacles)
         self.setFocus()
 
     def clear_obstacles(self):
+        """障害物を全部消す."""
         self.obstacles = []
         self.trail.obstacles = []
         self.node.publish_obstacles([])
@@ -298,6 +313,7 @@ class SimulatorWindow(rc.ConsoleWindow):
     # ---- 故障 ----
 
     def current_faults(self):
+        """画面のチェックボックスと数から、わざと故障させる設定を作る."""
         faults = dict(sf.DEFAULTS)
         faults['dead'] = frozenset(i for (i, kind), box in self.fault_boxes.items()
                                    if kind == 'dead' and box.isChecked())
@@ -310,9 +326,11 @@ class SimulatorWindow(rc.ConsoleWindow):
         return faults
 
     def send_faults(self, *_):
+        """画面の故障の設定を送る."""
         self.node.publish_faults(self.current_faults())
 
     def reset_faults(self):
+        """故障の設定を全部元に戻す."""
         for box in self.fault_boxes.values():
             box.blockSignals(True)
             box.setChecked(False)
@@ -339,6 +357,7 @@ class SimulatorWindow(rc.ConsoleWindow):
                 self.fault_boxes[(row.dev_id, kind)] = box
 
     def update_pose_buttons(self):
+        """フィールドのスタート位置ごとに、置き直しのボタンを作る."""
         for name, pose in sorted(self.node.start_poses.items()):
             if name in self.pose_buttons:
                 continue
@@ -352,6 +371,7 @@ class SimulatorWindow(rc.ConsoleWindow):
     # ---- 動作チェック ----
 
     def start_check(self):
+        """選んだケース(または全部)の動作チェックを始める."""
         index = self.check_choice.currentIndex()
         cases = list(nc.CASES) if index == 0 else [nc.CASES[index - 1]]
         self.check_table.setRowCount(0)
@@ -360,6 +380,7 @@ class SimulatorWindow(rc.ConsoleWindow):
         self.check_label.setText(f'{len(cases)} ケースを始めます')
 
     def stop_check(self):
+        """動作チェックを途中で止める."""
         if self.checker.active:
             self.do_check_actions(self.checker.stop())
             self.finish_check('止めました')
@@ -373,6 +394,7 @@ class SimulatorWindow(rc.ConsoleWindow):
         return team, start, info.get('mirror', '')
 
     def tick_check(self, now, snap):
+        """タイマーで毎回: 動作チェックを 1 回分進める(./sim.sh check なら、準備ができたら自動で始める)."""
         if self.check_auto and not self.checker.active:
             ready = snap.nav_ready and snap.grid is not None and snap.truth is not None
             self.nav_ready_since = (self.nav_ready_since or now) if ready else None
@@ -387,6 +409,7 @@ class SimulatorWindow(rc.ConsoleWindow):
         self.show_check_progress(now)
 
     def show_check_progress(self, now):
+        """動作チェックの進み具合(バーと文字)を更新する."""
         st = self.checker.status(now)
         self.check_bar.setValue(int(st.fraction * 1000))
         if not self.checker.active:
@@ -402,6 +425,7 @@ class SimulatorWindow(rc.ConsoleWindow):
                                  f'  合格 {st.passed}・不合格 {st.failed}')
 
     def do_check_actions(self, actions):
+        """動作チェックが頼んだこと(置き直し・故障・障害物・ゴールなど)をする."""
         for action in actions:
             kind, value = action[0], action[1]
             if kind == 'teleport':
@@ -426,6 +450,7 @@ class SimulatorWindow(rc.ConsoleWindow):
                 self.finish_check(value)
 
     def add_check_row(self, result):
+        """結果の表に 1 行足す(合格は緑、不合格は赤)."""
         colors = {nc.PASS: th.GOOD, nc.FAIL: th.BAD, nc.SKIP: th.DIM}
         row = self.check_table.rowCount()
         self.check_table.insertRow(row)
@@ -438,6 +463,7 @@ class SimulatorWindow(rc.ConsoleWindow):
         self.check_table.scrollToBottom()
 
     def finish_check(self, text):
+        """動作チェックが終わったら、画面の故障・障害物の設定に戻す."""
         # チェックの前の、画面の故障・障害物の設定に戻す
         self.send_faults()
         self.trail.obstacles = list(self.obstacles)
@@ -453,6 +479,7 @@ class SimulatorWindow(rc.ConsoleWindow):
     # ---- 表示 ----
 
     def on_refresh(self, snap):
+        """画面の更新のたびに: 動作チェックを進め、電池の電圧(シミュレーション)を送る."""
         now = time.monotonic()
         self.tick_check(now, snap)
         if self.battery_on.isChecked() and now - self.battery_sent >= 1.0:
@@ -498,6 +525,7 @@ def save_check_report(text):
 
 
 def main():
+    """シミュレーターを起動する(ロボットコンソールに、シミュレーション用の部品を足したもの)."""
     rc.main(SimulatorNode, SimulatorWindow)
 
 

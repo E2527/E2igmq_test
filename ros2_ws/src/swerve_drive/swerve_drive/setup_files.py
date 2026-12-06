@@ -94,6 +94,7 @@ def write_yaml_values(text, values):
             new = _item(value, as_int)
 
         def replace(m, new=new):
+            """値だけを書き換え、後ろのコメントはなるべく同じ位置に残す."""
             head, old, tail, comment = m.group(1), m.group(2), m.group(3), m.group(4)
             if not comment:
                 return head + new
@@ -120,6 +121,7 @@ def _item(value, as_int=False):
 
 
 def _number(value):
+    """数を、ファイルに書く文字にする(整数でも 1.0 のように小数点を付ける)."""
     value = float(value)
     text = f'{value:.6g}'
     return text if ('.' in text or 'e' in text) else text + '.0'

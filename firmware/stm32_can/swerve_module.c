@@ -1,12 +1,20 @@
+/*
+ * スワーブのユニット 1 個の計算(説明は swerve_module.h)。
+ * 2 個のモーターで「向き」と「タイヤ」の両方を動かす差動式:
+ *   2 個が同じ向きに回る → ユニットの向きが変わる / 逆向きに回る → タイヤが回る
+ * HAL を使わないので、パソコンでテストできる(test/)
+ */
 #include "swerve_module.h"
 
 #include <math.h>
 
+/* v を -limit〜+limit の中に収める */
 static float clampf(float v, float limit)
 {
     return v > limit ? limit : (v < -limit ? -limit : v);
 }
 
+/* 角度を -π〜+π に直す(370° → 10° のように) */
 float swerve_wrap(float angle)
 {
     return atan2f(sinf(angle), cosf(angle));
@@ -19,6 +27,7 @@ void swerve_init(swerve_module_t *s, const swerve_config_t *cfg, float initial_a
     swerve_reset_target(s);
 }
 
+/* 目標の向きの記録を消す(止まったあとなど。次の目標から測り直す) */
 void swerve_reset_target(swerve_module_t *s)
 {
     s->target_prev = 0.0f;
@@ -26,6 +35,7 @@ void swerve_reset_target(swerve_module_t *s)
     s->has_target = 0;
 }
 
+/* モーターの速さ → ユニットの向きの変わる速さ(rad/s)。2 個の平均(同じ向きの成分)で決まる */
 float swerve_steer_rate(const swerve_module_t *s, float motor1_speed, float motor2_speed)
 {
     return s->cfg.steer_ratio * (motor1_speed + motor2_speed) * 0.5f;
@@ -45,19 +55,23 @@ static void update_target_rate(swerve_module_t *s, float target_angle, float dt)
         s->target_rate = 0.0f;
         return;
     }
+    /* ローパスフィルター(時定数 SWERVE_TARGET_RATE_TAU)でなめらかにする */
     s->target_rate += (step / dt - s->target_rate) * (dt / (SWERVE_TARGET_RATE_TAU + dt));
 }
 
+/* モーターが回った角度(rad)から、ユニットの今の向きを進める(エンコーダーから毎回呼ぶ) */
 void swerve_update_angle(swerve_module_t *s, float motor1_delta, float motor2_delta)
 {
     s->angle = swerve_wrap(s->angle + s->cfg.steer_ratio * (motor1_delta + motor2_delta) * 0.5f);
 }
 
+/* 今の向きを決め直す(原点合わせ・調整用) */
 void swerve_set_angle(swerve_module_t *s, float angle)
 {
     s->angle = swerve_wrap(angle);
 }
 
+/* 目標の向きとタイヤの速さ → 2 個のモーターの目標の速さ(この基板の制御のいちばん大事なところ) */
 void swerve_mix(swerve_module_t *s, float target_angle, float target_wheel_speed,
                 float steer_rate_now, float dt, float *motor1_speed, float *motor2_speed)
 {
@@ -88,6 +102,10 @@ void swerve_mix(swerve_module_t *s, float target_angle, float target_wheel_speed
     *motor2_speed = common - diff;
 }
 
+/*
+ * モーターの速さ → タイヤの速さ(swerve_mix の逆)。Pi に返す状態に使う。
+ * coupling: 向きを変えるだけでもタイヤが少し回ってしまう分(歯車のつくりで決まる)
+ */
 float swerve_wheel_speed(const swerve_module_t *s, float motor1_speed, float motor2_speed)
 {
     const swerve_config_t *c = &s->cfg;

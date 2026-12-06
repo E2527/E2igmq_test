@@ -35,8 +35,10 @@ MAP_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
 
 
 class FieldMapNode(Node):
+    """フィールドのファイルから地図(/map と /lidar_map)と試合の情報を作って出すノード."""
 
     def __init__(self):
+        """パラメータを読み、地図を作って出す(ファイルが変わったら作り直す)."""
         super().__init__('field_map')
         p = self.declare_parameter
         self.path = fm.resolve_field_path(p('field', 'example').value)
@@ -88,12 +90,14 @@ class FieldMapNode(Node):
         self.publish_diagnostics()
 
     def fail(self, message):
+        """うまくいかなかったことを、ログと診断(/diagnostics)に出す."""
         if self.message != message:
             self.get_logger().error(message)
         self.level, self.message = DiagnosticStatus.ERROR, message
         self.publish_diagnostics()
 
     def to_message(self, field, cells):
+        """マスの値の並びを、ROS の地図(OccupancyGrid)にする."""
         msg = OccupancyGrid()
         msg.header.frame_id = self.frame_id
         msg.header.stamp = self.get_clock().now().to_msg()
@@ -107,6 +111,7 @@ class FieldMapNode(Node):
         return msg
 
     def publish_diagnostics(self):
+        """地図の状態を診断(/diagnostics)に出す."""
         values = [KeyValue(key=k, value=v) for k, v in self.summary.items()]
         msg = DiagnosticArray()
         msg.header.stamp = self.get_clock().now().to_msg()
@@ -116,6 +121,7 @@ class FieldMapNode(Node):
 
 
 def main():
+    """ノードを起動する."""
     rclpy.init()
     node = FieldMapNode()
     try:

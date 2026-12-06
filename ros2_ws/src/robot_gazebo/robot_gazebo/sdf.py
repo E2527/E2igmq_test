@@ -41,6 +41,7 @@ def _f(v):
 
 
 def _pose(x=0.0, y=0.0, z=0.0, yaw=0.0):
+    """世界のファイル(SDF)の <pose> を作る(高さ z と向き yaw だけ)."""
     return f'<pose>{_f(x)} {_f(y)} {_f(z)} 0 0 {_f(yaw)}</pose>'
 
 
@@ -67,6 +68,7 @@ def box_from_corners(points):
 
 
 def _z_range(shape):
+    """形の下と上の高さ(上が決まっていなければ天井まで)."""
     z_max = shape.z_max if math.isfinite(shape.z_max) else CEILING
     return shape.z_min, max(shape.z_min + 0.001, z_max)
 
@@ -120,6 +122,7 @@ def border_models(field):
 
 
 def lidar_height(field):
+    """光線を出す高さ(フィールドのファイルで決めた 1 つ目、なければ決まった高さ)."""
     heights = getattr(field, 'lidar_heights', ()) or ()
     return float(heights[0]) if heights else LIDAR_DEFAULT_HEIGHT
 

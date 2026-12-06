@@ -12,18 +12,22 @@ ROS に依存しないので、PC だけでテストできる(test/test_cmd_mux.
 
 
 class Source:
+    """指令を出すもの 1 つ(名前・優先度・途切れたとみなす時間)."""
 
     def __init__(self, name, priority, timeout_s):
+        """まだ指令が届いていない状態で作る."""
         self.name = name
         self.priority = priority
         self.timeout_s = timeout_s
         self.last_time = None
 
     def alive(self, now):
+        """最後の指令から timeout_s 秒たっていなければ True."""
         return self.last_time is not None and now - self.last_time < self.timeout_s
 
 
 class CmdMux:
+    """いくつかの指令から、届いている中でいちばん優先度の高いものだけを通す(ROS なし)."""
 
     def __init__(self, sources):
         """指令を出すものの一覧 [(名前, 優先度, timeout [s])]。優先度は大きいほど強い."""

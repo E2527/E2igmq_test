@@ -20,6 +20,7 @@ Pose = tuple    # (x, y, 向き [rad])
 
 
 def wrap(a):
+    """角度を -π〜+π に直す."""
     return math.atan2(math.sin(a), math.cos(a))
 
 
@@ -41,10 +42,12 @@ def relative(a, b):
 
 
 class TruthTracker:
+    """オドメトリ(と滑りなど)から、ロボットの本当の位置を追いかける(ROS なし、テストあり)."""
 
     JUMP_M = 1.0        # 1 回にこれ以上動いたら、オドメトリがやり直されたとみなす
 
     def __init__(self):
+        """まだ何も知らない状態から始める."""
         self.truth = None                   # 本当の位置(地図の座標)
         self.odom = None                    # 最後に届いたオドメトリ(odom の座標)
         self.map_from_odom = (0.0, 0.0, 0.0)    # TF の map → odom

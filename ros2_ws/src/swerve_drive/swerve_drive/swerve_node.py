@@ -42,8 +42,10 @@ ODOM_TURN_STD = 0.2
 
 
 class SwerveNode(Node):
+    """スワーブの足回り: cmd_vel → 各ユニットの向きと速さ、STM32 の状態 → オドメトリ."""
 
     def __init__(self):
+        """パラメータ(ユニットの位置・基板の ID など)を読み、トピックとタイマーを用意する."""
         super().__init__('swerve_drive')
         p = self.declare_parameter
         names = list(p('module_names', ['front_left', 'front_right', 'rear_left',
@@ -110,6 +112,7 @@ class SwerveNode(Node):
     # ---- 受け取る ----
 
     def on_cmd_vel(self, msg):
+        """速度の指令を覚えておく(NaN・inf は捨てる)."""
         values = (msg.linear.x, msg.linear.y, msg.angular.z)
         if not all(math.isfinite(v) for v in values):
             self.get_logger().error(f'cmd_vel に NaN か inf が入っているので無視します: {values}',
@@ -119,6 +122,7 @@ class SwerveNode(Node):
         self.cmd_time = time.monotonic()
 
     def on_state(self, index, msg):
+        """基板から届いた状態 [向き, タイヤの速さ] を覚えておく(おかしい値は捨てる)."""
         if len(msg.data) < 2 or not all(math.isfinite(v) for v in msg.data[:2]):
             # NaN が 1 回でも入ると、オドメトリの位置がずっと NaN になってしまう
             self.get_logger().warn(f'stm{self.ids[index]}/state を無視します: {list(msg.data)}',
@@ -133,6 +137,7 @@ class SwerveNode(Node):
         return [m[1] for m in self.measured], [m[2] for m in self.measured]
 
     def on_stop(self, msg):
+        """停止ボタン(/stop)の状態を覚えておく."""
         if msg.data != self.stopped:
             self.get_logger().warn('停止ボタンが押されました。止まります' if msg.data
                                    else '停止ボタンが解除されました')
@@ -168,6 +173,7 @@ class SwerveNode(Node):
     # ---- 周期処理 ----
 
     def update(self):
+        """タイマーで毎回: 指令 → 各ユニットへの指令を送り、届いた状態からオドメトリを進める."""
         now = time.monotonic()
         dt = now - self.last_update
         self.last_update = now
@@ -196,10 +202,12 @@ class SwerveNode(Node):
         self.publish_markers(commands, states)
 
     def late_devices(self, now):
+        """状態がしばらく届いていない基板の名前の一覧."""
         return [f'stm{dev_id}' for dev_id, m in zip(self.ids, self.measured)
                 if m is None or now - m[0] > self.state_timeout_s]
 
     def check_states(self):
+        """状態が届いていない基板があれば、ログで知らせる."""
         late = self.late_devices(time.monotonic())
         if late:
             self.get_logger().warn(
@@ -209,6 +217,7 @@ class SwerveNode(Node):
     # ---- 送る ----
 
     def publish_odometry(self, body):
+        """今の位置と速さを /odom と TF(odom → base_link)で出す."""
         x, y, yaw = self.pose
         stamp = self.get_clock().now().to_msg()
         qz, qw = math.sin(yaw / 2.0), math.cos(yaw / 2.0)
@@ -251,6 +260,7 @@ class SwerveNode(Node):
         self.marker_pub.publish(markers)
 
     def arrow(self, marker_id, module, angle, wheel_speed, rgba):
+        """rviz2 に出すユニットの矢印(向き = 進む向き、長さ = 速さ)を 1 本作る."""
         m = Marker()
         m.header.frame_id = self.base_frame
         m.ns = 'modules'
@@ -270,6 +280,7 @@ class SwerveNode(Node):
 
 
 def main():
+    """ノードを起動する(ros2 run swerve_drive swerve_node)."""
     rclpy.init()
     node = SwerveNode()
     try:

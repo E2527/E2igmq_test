@@ -21,8 +21,10 @@ from . import robot_config as rcfg
 
 
 class SettingsTab(QScrollArea):
+    """「設定」タブ: 動いているノードの設定を読む・変える・保存する."""
 
     def __init__(self, node):
+        """画面を作る."""
         super().__init__()
         self.node = node
         self.setWidgetResizable(True)
@@ -85,20 +87,24 @@ class SettingsTab(QScrollArea):
     # ---- 操作 ----
 
     def current_node(self):
+        """選んでいるノードの名前(なければ None)."""
         index = self.choice.currentIndex()
         return self.nodes[index] if 0 <= index < len(self.nodes) else None
 
     def read(self):
+        """選んでいるノードの設定を読み込む."""
         node = self.current_node()
         if node:
             self.node.fetch_settings(node)
 
     def store(self, action):
+        """選んでいるノードの設定を保存する・元に戻す(action は save / reset)."""
         node = self.current_node()
         if node:
             self.node.request_store(action, node)
 
     def send(self, name):
+        """入力した値を、そのノードに送る(読み込む前は送らない)."""
         node = self.current_node()
         values = self.node.state.snapshot(time.monotonic(), with_history=False).settings
         current = values.get(node, {}).get(name)
@@ -150,6 +156,7 @@ class SettingsTab(QScrollArea):
     # ---- 表示(30 回/秒) ----
 
     def refresh(self, snap):
+        """画面を更新する(ノードの一覧は 1 秒ごとに探し直す)."""
         now = time.monotonic()
         if now - self.last_scan > 1.0:          # 動いているノードを探し直す(1 秒ごと)
             self.last_scan = now
@@ -190,6 +197,7 @@ class SettingsTab(QScrollArea):
         self.update_joy(snap.joy)
 
     def update_joy(self, joy):
+        """ゲームパッドの入力の表示を更新する."""
         if joy is None:
             self.joy_label.setText('ゲームパッドの入力(/joy)が届いていません'
                                    '(./console.sh でゲームパッドをつなぐと出ます)')

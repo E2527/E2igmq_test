@@ -25,8 +25,10 @@ from . import robot_config as rcfg
 
 
 class ConfigStore(Node):
+    """コンソールで変えた設定を、ロボット側のファイルに保存する・元に戻すノード."""
 
     def __init__(self):
+        """保存するノードの一覧と保存先を読み、トピックを用意する."""
         super().__init__('config_store')
         self.nodes = list(self.declare_parameter('nodes', rcfg.ROBOT_NODES).value)
         self.directory = self.declare_parameter('config_dir', rcfg.config_dir()).value
@@ -36,10 +38,12 @@ class ConfigStore(Node):
         self.get_logger().info(f'{self.nodes} の設定を {self.directory} に保存します')
 
     def reply(self, node, ok, message):
+        """結果をコンソールに返す."""
         self.result_pub.publish(String(data=json.dumps(
             {'node': node, 'ok': ok, 'message': message}, ensure_ascii=False)))
 
     def on_request(self, msg):
+        """保存・元に戻すの頼みごとを受け取る(ほかの機械が受け持つノードは無視する)."""
         try:
             request = json.loads(msg.data)
             action, node = request['action'], request['node']
@@ -56,6 +60,7 @@ class ConfigStore(Node):
             self.save(node, path)
 
     def save(self, node, path):
+        """そのノードの今の設定を読みにいく(届いたら write が呼ばれる)."""
         client = self.param_clients.get(node)
         if client is None:
             client = self.param_clients[node] = AsyncParameterClient(self, node)
@@ -67,6 +72,7 @@ class ConfigStore(Node):
         future.add_done_callback(lambda f: self.write(node, path, names, f))
 
     def write(self, node, path, names, future):
+        """読めた設定をファイルに書いて、結果を返す."""
         response = future.result()
         if response is None:
             self.reply(node, False, f'{node} から設定を読めませんでした')
@@ -87,6 +93,7 @@ class ConfigStore(Node):
 
 
 def main():
+    """ノードを起動する."""
     rclpy.init()
     node = ConfigStore()
     try:

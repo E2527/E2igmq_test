@@ -28,12 +28,15 @@ from . import imu_sim
 
 
 def yaw_of(q):
+    """クォータニオン q から向き(yaw)[rad] を求める."""
     return math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
 
 
 class FakeImu(Node):
+    """IMU の代わり(シミュレーション): 本当の位置(/sim/truth)の向きの変化から、ジャイロの値を作る."""
 
     def __init__(self):
+        """パラメータ(ばらつき・ずれ)を読み、トピックを用意する."""
         super().__init__('fake_imu')
         p = self.declare_parameter
         self.frame = p('frame_id', 'base_link').value
@@ -44,6 +47,7 @@ class FakeImu(Node):
         self.create_subscription(PoseStamped, '/sim/truth', self.on_truth, 20)
 
     def on_truth(self, msg):
+        """本当の位置が届くたびに、回る速さを求めて /imu に出す(ばらつき・ずれも足す)."""
         t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
         pose = msg.pose
         rate = self.gyro.update(t, pose.position.x, pose.position.y, yaw_of(pose.orientation))
@@ -63,6 +67,7 @@ class FakeImu(Node):
 
 
 def main():
+    """ノードを起動する."""
     rclpy.init()
     node = FakeImu()
     try:
