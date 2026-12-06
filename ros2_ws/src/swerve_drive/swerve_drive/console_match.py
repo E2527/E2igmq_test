@@ -24,6 +24,7 @@ TEAM_COLORS = {'red': '#dc2626', 'blue': '#2563eb'}
 
 
 def _button(text, slot):
+    """押すと slot を呼ぶボタン(キー操作をじゃましないよう、フォーカスを取らない)."""
     button = QPushButton(text)
     button.setFocusPolicy(Qt.NoFocus)
     button.clicked.connect(slot)
@@ -38,6 +39,7 @@ class MatchBar(QWidget):
     startPoseRequested = pyqtSignal()
 
     def __init__(self):
+        """チームの切り替えと、試合のタイマーの並びを作る."""
         super().__init__()
         self.team = 'red'
         self.timer = rt.MatchTimer()
@@ -63,17 +65,20 @@ class MatchBar(QWidget):
         self.paint_team()
 
     def toggle_team(self):
+        """赤・青を切り替える."""
         self.team = 'blue' if self.team == 'red' else 'red'
         self.paint_team()
         self.teamChanged.emit(self.team)
 
     def paint_team(self):
+        """チームのボタンを、チームの色にする."""
         self.team_button.setText(rt.TEAM_TEXT[self.team])
         self.team_button.setStyleSheet(
             f'QPushButton {{ background: {TEAM_COLORS[self.team]}; color: white; border: none;'
             ' border-radius: 6px; font-weight: bold; padding: 4px 10px; }')
 
     def toggle_timer(self):
+        """タイマーを動かす・止める(動かし始めたら started を知らせる)."""
         now = time.monotonic()
         if self.timer.running:
             self.timer.pause(now)
@@ -88,6 +93,7 @@ class MatchBar(QWidget):
             self.timer.reset(seconds)
 
     def refresh(self):
+        """残り時間の表示を更新する(変わったときだけ描き直す)."""
         now = time.monotonic()
         left = self.timer.remaining(now)
         level = rt.time_level(left, self.timer.running)
@@ -105,6 +111,7 @@ class RouteGroup(QGroupBox):
     """「自動操縦」タブの「自動の手順」."""
 
     def __init__(self, window):
+        """手順を作る・保存する・読み込む・実行する画面を作る."""
         super().__init__('自動の手順(作って保存し、「実行」か試合の開始で走る)')
         self.console = window           # ConsoleWindow(経由地点、チーム、向きの変え方を使う)
         self.route = rt.Route(team='red')
@@ -172,13 +179,16 @@ class RouteGroup(QGroupBox):
     # ---- 手順を作る ----
 
     def team(self):
+        """今選んでいるチーム."""
         return self.console.match_bar.team
 
     def mirror_axis(self):
+        """赤・青で反転するときの軸(フィールドの情報から。なければ空)."""
         info = self.console.node.state.snapshot(time.monotonic(), with_history=False).field_info
         return (info or {}).get('mirror', '')
 
     def add_go(self):
+        """自動操縦の地図で並べた経由地点を、移動の手順として足す."""
         points = list(self.console.waypoints)
         if not points:
             self.status.setText('先に「自動操縦」の地図をクリックして、経由地点を並べてください')
@@ -190,22 +200,26 @@ class RouteGroup(QGroupBox):
         self.show_route()
 
     def add_wait(self):
+        """待つ手順を足す."""
         self.route.steps.append({'type': rt.WAIT, 'seconds': round(self.wait_box.value(), 2)})
         self.show_route()
 
     def add_signal(self):
+        """合図の手順を足す."""
         text = self.signal_box.text().strip()
         if text:
             self.route.steps.append({'type': rt.SIGNAL, 'text': text})
             self.show_route()
 
     def remove(self):
+        """選んだ手順(なければ最後)を消す."""
         row = self.steps.currentRow()
         if self.route.steps:
             self.route.steps.pop(row if 0 <= row < len(self.route.steps) else -1)
             self.show_route()
 
     def new(self):
+        """新しい空の手順にする."""
         self.runner.stop()
         self.route = rt.Route(team=self.team())
         self.name_box.clear()
@@ -214,6 +228,7 @@ class RouteGroup(QGroupBox):
     # ---- 保存・読み込み ----
 
     def refresh_choices(self):
+        """保存してある手順の一覧を読み直す."""
         current = self.choice.currentText()
         self.choice.clear()
         self.choice.addItems(rt.list_routes())
@@ -222,6 +237,7 @@ class RouteGroup(QGroupBox):
             self.choice.setCurrentIndex(index)
 
     def save(self):
+        """手順をファイルに保存する."""
         name = self.name_box.text().strip() or self.route.name
         self.route.name = name
         self.route.turn = self.console.current_turn()
@@ -239,6 +255,7 @@ class RouteGroup(QGroupBox):
         self.status.setText(f'保存しました({path})')
 
     def load(self):
+        """選んだ手順をファイルから読み込む."""
         name = self.choice.currentText()
         if not name:
             return
@@ -257,6 +274,7 @@ class RouteGroup(QGroupBox):
     # ---- 実行 ----
 
     def run(self):
+        """今のチームに合わせて(反転して)手順を走らせ始める."""
         steps = rt.steps_for_team(self.route, self.team(), self.mirror_axis())
         if not steps:
             self.status.setText('手順が空です')
@@ -265,6 +283,7 @@ class RouteGroup(QGroupBox):
         self.status.setText('実行を始めました')
 
     def stop(self):
+        """手順を止める(自動操縦のゴールも取り消す)."""
         if self.runner.active:
             self.runner.stop()
             self.console.node.cancel_goal()
@@ -292,6 +311,7 @@ class RouteGroup(QGroupBox):
             self.steps.setCurrentRow(index - 1)
 
     def show_route(self):
+        """手順の一覧と説明を表示し直す."""
         self.steps.clear()
         self.steps.addItems([f'{i + 1}. {rt.step_text(step)}'
                              for i, step in enumerate(self.route.steps)])

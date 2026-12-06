@@ -65,6 +65,7 @@ def scene_point(x, y):
 
 
 def field_point(p):
+    """画面(シーン)の点 → フィールドの座標 (x, y)(画面は下向きが正なので y を反転)."""
     return p.x(), -p.y()
 
 
@@ -93,6 +94,7 @@ class ShapeItem(QGraphicsItem):
     """図形 1 つ。座標はシーンにそのまま描き、ドラッグで動いた分は離したときに図形に足す."""
 
     def __init__(self, editor, index):
+        """エディタの index 番目の図形を表す絵を作る."""
         super().__init__()
         self.editor, self.index = editor, index
         self.last_data = editor.shapes[index]     # shape_data が、図形の並びが短くなったあとに使う
@@ -111,6 +113,7 @@ class ShapeItem(QGraphicsItem):
 
     @property
     def shape_data(self):
+        """この絵の図形の中身(辞書)."""
         # 図形の並びが先に短くなっていても(消したあと、画面から外す途中など)落ちないように、
         # 最後に見た中身を使う
         shapes = self.editor.shapes
@@ -119,12 +122,14 @@ class ShapeItem(QGraphicsItem):
         return self.last_data
 
     def update_label(self):
+        """図形の名前の文字を、図形の真ん中に置き直す."""
         data = self.shape_data
         self.label.setText(data.get('name', ''))
         cx, cy = self.center()
         self.label.setPos(scene_point(cx, cy))
 
     def center(self):
+        """図形の真ん中の点."""
         d = self.shape_data
         if d['type'] == 'polygon':
             xs, ys = zip(*d['points'])
@@ -132,6 +137,7 @@ class ShapeItem(QGraphicsItem):
         return d['x'], d['y']
 
     def outline(self):
+        """図形の外形(描く・クリックの判定に使う)."""
         d = self.shape_data
         path = QPainterPath()
         if d['type'] == 'circle':
@@ -200,6 +206,7 @@ class ShapeItem(QGraphicsItem):
                     painter.drawRect(QRectF(p.x() - r, p.y() - r, 2 * r, 2 * r))
 
     def handle_at(self, scene_pos):
+        """クリックした場所にある、形を変える点 (種類, 番号)(なければ None)."""
         r = HANDLE_PX * 1.6 / self.editor.view.scale_px()
         for kind, i, (x, y) in self.handles():
             p = scene_point(x, y)
@@ -278,6 +285,7 @@ class FieldView(QGraphicsView):
     """フィールドを上から見た図。ホイールで拡大・縮小、右ドラッグ(または中ボタン)で動かす."""
 
     def __init__(self, editor, scene):
+        """図形を表示・操作する画面を作る(ホイールで拡大、ドラッグで移動)."""
         super().__init__(scene)
         self.editor = editor
         self.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
@@ -289,6 +297,7 @@ class FieldView(QGraphicsView):
         self.scale(150, 150)                    # 1 m を 150 点で表示
 
     def scale_px(self):
+        """今の拡大率(1 m が何 px か)."""
         return max(1e-6, abs(self.transform().m11()))
 
     def wheelEvent(self, event):
@@ -369,8 +378,10 @@ class FieldView(QGraphicsView):
 # ---------------------------------------------------------------- ウィンドウ
 
 class FieldEditor(QMainWindow):
+    """フィールドエディタの画面(図形を描いて、フィールドのファイルを作る・直す)."""
 
     def __init__(self, path=None):
+        """画面を作り、path があればそのファイルを開く."""
         super().__init__()
         self.path = None
         self.info, self.shapes = fio.new_document()
@@ -411,11 +422,13 @@ class FieldEditor(QMainWindow):
     # ---- 部品 ----
 
     def make_toolbar(self):
+        """上の道具バー(開く・保存・道具の選択など)を作る."""
         bar = QToolBar('道具')
         bar.setMovable(False)
         self.addToolBar(bar)
 
         def action(text, slot, shortcut=None, checkable=False):
+            """道具バーのボタンを 1 つ作る(shortcut はキーの近道)."""
             act = QAction(text, self)
             act.triggered.connect(slot)
             if shortcut:
@@ -454,6 +467,7 @@ class FieldEditor(QMainWindow):
         action('全体を表示', self.fit_view, 'F')
 
     def make_panel(self):
+        """右側のタブ(図形・フィールド・スタート位置・画像)を作る."""
         tabs = QTabWidget()
         tabs.setMinimumWidth(380)
         tabs.addTab(self.make_shape_tab(), '図形')
@@ -484,6 +498,7 @@ class FieldEditor(QMainWindow):
         self.setCentralWidget(dock_host)
 
     def spin(self, low, high, decimals=3, step=0.01, suffix=' m'):
+        """数を入れる箱を作る."""
         box = QDoubleSpinBox()
         box.setRange(low, high)
         box.setDecimals(decimals)
@@ -493,6 +508,7 @@ class FieldEditor(QMainWindow):
         return box
 
     def make_shape_tab(self):
+        """「図形」タブ(選んだ図形の位置・大きさ・高さ)を作る."""
         tab = QWidget()
         form = QFormLayout(tab)
         self.sel_label = QLabel('図形を選んでください')
@@ -528,6 +544,7 @@ class FieldEditor(QMainWindow):
         return tab
 
     def make_field_tab(self):
+        """「フィールド」タブ(名前・広さ・地図の細かさ)を作る."""
         tab = QWidget()
         form = QFormLayout(tab)
         self.fd_name = QLineEdit()
@@ -557,6 +574,7 @@ class FieldEditor(QMainWindow):
         return tab
 
     def make_start_tab(self):
+        """「スタート位置」タブ(赤・青の位置と向き、試合の時間)を作る."""
         tab = QWidget()
         form = QFormLayout(tab)
         note = QLabel('コンソールの「スタートへ」とシミュレーターで使います。\n'
@@ -608,6 +626,7 @@ class FieldEditor(QMainWindow):
         return tab
 
     def make_image_tab(self):
+        """「画像」タブ(下に敷く画像・位置合わせ・色から図形を作る)を作る."""
         tab = QWidget()
         form = QFormLayout(tab)
         load = QPushButton('画像を開く(フィールドの図・地図)')
@@ -674,6 +693,7 @@ class FieldEditor(QMainWindow):
             (nav, lidar), 'none')
 
     def field_settings(self):
+        """今のフィールドの設定(おかしければ知らせて None)."""
         try:
             return fm.parse_field({'field': {k: v for k, v in self.info.items()
                                              if k != 'background'}, 'shapes': []})
@@ -681,9 +701,11 @@ class FieldEditor(QMainWindow):
             return None
 
     def state(self):
+        """今の中身を 1 つの文字にする(元に戻す・変わったかの判定に使う)."""
         return json.dumps([self.info, self.shapes], ensure_ascii=False, sort_keys=True)
 
     def reset_history(self):
+        """元に戻す記録を消して、今を「保存した状態」にする."""
         self.undo_stack, self.undo_index = [self.state()], 0
         self.saved_state = self.state()
         self.update_title()
@@ -703,6 +725,7 @@ class FieldEditor(QMainWindow):
         self.load_start_panel()         # 図形が動いたら、スタート位置が図形の中かを調べ直す
 
     def restore(self, state):
+        """記録した中身に戻す(選んでいた図形は、なるべくそのまま)."""
         selected = self.selected_indexes()
         self.clear_items()
         self.info, self.shapes = json.loads(state)
@@ -710,19 +733,23 @@ class FieldEditor(QMainWindow):
         self.update_title()
 
     def undo(self):
+        """1 つ前に戻す."""
         if self.undo_index > 0:
             self.undo_index -= 1
             self.restore(self.undo_stack[self.undo_index])
 
     def redo(self):
+        """戻したのをやり直す."""
         if self.undo_index < len(self.undo_stack) - 1:
             self.undo_index += 1
             self.restore(self.undo_stack[self.undo_index])
 
     def dirty(self):
+        """保存してから変えたなら True."""
         return self.state() != self.saved_state
 
     def update_title(self):
+        """ウィンドウの題名(ファイル名、変えていれば *)を更新する."""
         name = self.path or '(まだ保存していない)'
         self.setWindowTitle(f'{"*" if self.dirty() else ""}フィールドエディタ - {name}')
 
@@ -756,6 +783,7 @@ class FieldEditor(QMainWindow):
         self.show_selection()
 
     def refresh_items(self):
+        """全部の図形の絵を描き直す."""
         for item in self.items:
             item.prepareGeometryChange()
             item.update_label()
@@ -769,9 +797,11 @@ class FieldEditor(QMainWindow):
             self.commit()
 
     def selected_indexes(self):
+        """選んでいる図形の番号の一覧."""
         return sorted(item.index for item in self.items if item.isSelected())
 
     def fit_view(self):
+        """フィールド全体が見えるように拡大率を合わせる."""
         (x0, x1), (y0, y1) = self.info['x_range'], self.info['y_range']
         rect = QRectF(scene_point(x0, y1), scene_point(x1, y0))
         self.view.fitInView(rect.adjusted(-0.3, -0.3, 0.3, 0.3), Qt.KeepAspectRatio)
@@ -780,9 +810,11 @@ class FieldEditor(QMainWindow):
     # ---- 吸着 ----
 
     def set_snap(self):
+        """位置をそろえる間隔を、選んだものにする."""
         self.snap_step = self.snap_box.currentData()
 
     def snap(self, value):
+        """値を、そろえる間隔に丸める(0 なら丸めない)."""
         if self.snap_step <= 0:
             return value
         return round(round(value / self.snap_step) * self.snap_step, 6)
@@ -797,6 +829,7 @@ class FieldEditor(QMainWindow):
     # ---- 道具 ----
 
     def set_tool(self, tool):
+        """道具(選ぶ・箱・円・多角形・スタート位置など)を切り替える."""
         self.tool = tool
         self.draft = []
         self.calib_clicks = [] if tool == 'calibrate' else self.calib_clicks
@@ -819,6 +852,7 @@ class FieldEditor(QMainWindow):
         self.view.viewport().update()
 
     def hint(self):
+        """今の道具の使い方の説明."""
         return {'select': 'クリックで選ぶ / ドラッグで動かす / 角の点で大きさ、丸い点で回転',
                 'box': 'ドラッグして箱を描く(Esc でやめる)',
                 'circle': '中心からドラッグして円を描く',
@@ -830,6 +864,7 @@ class FieldEditor(QMainWindow):
                 }.get(self.tool, '')
 
     def tool_press(self, scene_pos):
+        """道具でクリックした(図形を描き始める)。選ぶ道具なら False."""
         if self.tool == 'select':
             return False
         x, y = field_point(scene_pos)
@@ -853,6 +888,7 @@ class FieldEditor(QMainWindow):
         return True
 
     def tool_move(self, scene_pos):
+        """道具でドラッグしている(描いている途中の形を更新する)."""
         if self.tool.startswith('start_') and self.draft:
             x, y = field_point(scene_pos)
             (px, py), _, yaw = self.draft[0], self.draft[1], self.draft[2]
@@ -870,6 +906,7 @@ class FieldEditor(QMainWindow):
         return True
 
     def tool_release(self, scene_pos):
+        """道具でドラッグを終えた(図形・スタート位置を決める)."""
         if self.tool.startswith('start_') and self.draft:
             team = self.tool[6:]
             (x, y), _, yaw = self.draft
@@ -896,12 +933,14 @@ class FieldEditor(QMainWindow):
         return True
 
     def tool_double_click(self):
+        """ダブルクリック(多角形の道具なら、描き終える)."""
         if self.tool == 'polygon':
             self.finish_polygon()
             return True
         return False
 
     def finish_polygon(self):
+        """描いた点で多角形を作る(同じ点が続いたら 1 つにする)."""
         points = []
         for p in self.draft:                        # 同じ点が続いたら 1 つにする
             if not points or math.hypot(p[0] - points[-1][0], p[1] - points[-1][1]) > 1e-4:
@@ -913,6 +952,7 @@ class FieldEditor(QMainWindow):
         self.view.viewport().update()
 
     def draw_tool_preview(self, painter):
+        """描いている途中の形を、点線で描く."""
         if not self.draft:
             return
         pen = QPen(ACCENT, 1.5, Qt.DashLine)
@@ -940,12 +980,14 @@ class FieldEditor(QMainWindow):
     # ---- 図形の追加・削除 ----
 
     def add_shapes(self, shapes):
+        """図形を足して、絵を作る."""
         start = len(self.shapes)
         self.shapes.extend(shapes)
         self.rebuild(range(start, len(self.shapes)))
         self.commit()
 
     def delete_selected(self):
+        """選んでいる図形を消す."""
         selected = set(self.selected_indexes())
         if not selected:
             return
@@ -955,6 +997,7 @@ class FieldEditor(QMainWindow):
         self.commit()
 
     def duplicate(self):
+        """選んでいる図形を、少しずらして写す."""
         copies = []
         for i in self.selected_indexes():
             s = copy.deepcopy(self.shapes[i])
@@ -970,6 +1013,7 @@ class FieldEditor(QMainWindow):
     # ---- 右の欄 ----
 
     def show_selection(self):
+        """選んでいる図形の値を、「図形」タブに出す."""
         selected = self.selected_indexes()
         self.updating_panel = True
         enabled = len(selected) == 1
@@ -1006,6 +1050,7 @@ class FieldEditor(QMainWindow):
         self.updating_panel = False
 
     def panel_to_shape(self):
+        """「図形」タブで変えた値を、図形に入れる."""
         if self.updating_panel:
             return
         selected = self.selected_indexes()
@@ -1035,6 +1080,7 @@ class FieldEditor(QMainWindow):
         self.commit()
 
     def load_field_panel(self):
+        """フィールドの設定を、「フィールド」タブに出す."""
         self.updating_panel = True
         info = self.info
         self.fd_name.setText(str(info.get('name', '')))
@@ -1056,6 +1102,7 @@ class FieldEditor(QMainWindow):
     # ---- スタート位置 ----
 
     def load_start_panel(self):
+        """スタート位置を、「スタート位置」タブに出す."""
         self.updating_panel = True
         for team, boxes in self.st.items():
             pose = fio.get_start(self.info, team)
@@ -1075,6 +1122,7 @@ class FieldEditor(QMainWindow):
         self.updating_panel = False
 
     def panel_to_start(self, team):
+        """「スタート位置」タブで変えた値を、そのチームのスタート位置に入れる."""
         if self.updating_panel:
             return
         boxes = self.st[team]
@@ -1085,12 +1133,14 @@ class FieldEditor(QMainWindow):
         self.view.viewport().update()
 
     def panel_to_match(self):
+        """試合の時間と赤・青の対称の決まりを入れる."""
         if self.updating_panel:
             return
         fio.set_match(self.info, self.match_time.value(), self.match_mirror.currentData())
         self.commit()
 
     def mirror_start_from(self, source, team):
+        """片方のチームのスタート位置を反転して、もう片方に写す."""
         pose = fio.get_start(self.info, source)
         if pose is None:
             QMessageBox.information(self, 'スタート位置がありません',
@@ -1106,6 +1156,7 @@ class FieldEditor(QMainWindow):
         self.view.viewport().update()
 
     def remove_start(self, team):
+        """そのチームのスタート位置を消す."""
         fio.set_start(self.info, team, None)
         self.load_start_panel()
         self.commit()
@@ -1145,6 +1196,7 @@ class FieldEditor(QMainWindow):
             painter.restore()
 
     def panel_to_field(self):
+        """「フィールド」タブで変えた値を、フィールドの設定に入れる."""
         if self.updating_panel:
             return
         info = self.info
@@ -1185,6 +1237,7 @@ class FieldEditor(QMainWindow):
         self.view.viewport().update()
 
     def fit_field_to_shapes(self):
+        """フィールドの広さを、全部の図形が入る大きさにする."""
         if not self.shapes:
             return
         shapes = [to_field_shape(s) for s in self.shapes]
@@ -1201,6 +1254,7 @@ class FieldEditor(QMainWindow):
     # ---- 画像 ----
 
     def load_image_dialog(self):
+        """下に敷く画像(フィールドの図・地図)を選んで開く."""
         path, _ = QFileDialog.getOpenFileName(
             self, '画像を開く', os.path.dirname(self.path or fm.SOURCE_FIELDS),
             '画像・地図 (*.png *.jpg *.jpeg *.bmp *.pgm *.yaml);;すべて (*)')
@@ -1243,6 +1297,7 @@ class FieldEditor(QMainWindow):
         return True
 
     def apply_calibration(self):
+        """位置合わせの結果で、画像を置き直す."""
         a, b = self.calibration.a, self.calibration.b
         # 画素 (u, v) → シーン (x, -y)。x = ar u + ai v + br、-y = -ai u + ar v - bi
         self.bg_item.setTransform(QTransform(a.real, -a.imag, a.imag, a.real, b.real, -b.imag))
@@ -1264,6 +1319,7 @@ class FieldEditor(QMainWindow):
         return self.image_path
 
     def calibrate_click(self, x, y):
+        """位置合わせ: 画像の点をクリックして、そのフィールドの座標を入れる(2 点で決まる)."""
         item_pos = self.bg_item.mapFromScene(scene_point(x, y))
         u, v = item_pos.x(), item_pos.y()
         if not (0 <= u <= self.image.width() and 0 <= v <= self.image.height()):
@@ -1301,6 +1357,7 @@ class FieldEditor(QMainWindow):
         return None
 
     def pick_from_image(self, x, y):
+        """画像のクリックした場所の色を、取り出す色にする."""
         color = self.pixel_at(x, y)
         if color is not None:
             self.pick_color = color
@@ -1309,6 +1366,7 @@ class FieldEditor(QMainWindow):
         self.set_tool('select')
 
     def choose_color(self):
+        """取り出す色を、色の画面で選ぶ."""
         color = QColorDialog.getColor(self.pick_color, self, '取り出す色')
         if color.isValid():
             self.pick_color = color
@@ -1316,6 +1374,7 @@ class FieldEditor(QMainWindow):
             self.update_color_button()
 
     def update_color_button(self):
+        """色のボタンを、取り出す色で塗る."""
         c = self.pick_color
         text = '#ffffff' if c.lightness() < 128 else '#000000'
         self.color_btn.setStyleSheet(f'background: {c.name()}; color: {text};')
@@ -1346,6 +1405,7 @@ class FieldEditor(QMainWindow):
         return grid, x0, y0, step
 
     def image_to_shapes(self):
+        """画像の中の、取り出す色に近いところを図形にする."""
         if self.image is None:
             QMessageBox.information(self, '画像がありません', '先に画像を開いてください')
             return
@@ -1380,6 +1440,7 @@ class FieldEditor(QMainWindow):
         return answer == QMessageBox.Discard
 
     def new_file(self):
+        """新しい空のフィールドにする(変えていれば、保存するか聞く)."""
         if not self.ask_save():
             return
         self.path = None
@@ -1391,11 +1452,13 @@ class FieldEditor(QMainWindow):
         self.fit_view()
 
     def clear_image(self):
+        """下に敷いた画像を消す."""
         self.image = self.image_path = self.calibration = None
         self.bg_item.setPixmap(QPixmap())
         self.img_info.setText('画像はまだありません')
 
     def open_dialog(self):
+        """ファイルを選んで開く(変えていれば、保存するか聞く)."""
         if not self.ask_save():
             return
         start = os.path.dirname(self.path) if self.path else fm.SOURCE_FIELDS
@@ -1405,6 +1468,7 @@ class FieldEditor(QMainWindow):
             self.open_path(path)
 
     def open_path(self, path):
+        """フィールドのファイルを開く."""
         try:
             info, shapes = fio.load_document(path)
         except fm.FieldError as e:
@@ -1425,6 +1489,7 @@ class FieldEditor(QMainWindow):
         return True
 
     def save(self):
+        """上書き保存する(まだ名前がなければ、名前を付けて保存)."""
         if not self.path:
             return self.save_as()
         if self.field_settings() is None:
@@ -1446,6 +1511,7 @@ class FieldEditor(QMainWindow):
         return True
 
     def save_as(self):
+        """名前を付けて保存する."""
         start = self.path or os.path.join(fm.SOURCE_FIELDS, 'new_field.yaml')
         path, _ = QFileDialog.getSaveFileName(self, '名前を付けて保存', start, 'フィールド (*.yaml)')
         if not path:
@@ -1463,6 +1529,7 @@ class FieldEditor(QMainWindow):
 
 
 def main(argv=None):
+    """フィールドエディタを起動する(ros2 run field_map field_editor)."""
     import argparse
     parser = argparse.ArgumentParser(description='フィールドエディタ')
     parser.add_argument('field', nargs='?', default='example',

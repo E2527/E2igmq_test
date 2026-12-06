@@ -257,8 +257,10 @@ class Snapshot:
 
 
 class ConsoleState:
+    """コンソールが表示するものを全部ためておく箱(ROS の受け取りと画面の両方から、鍵をかけて使う)."""
 
     def __init__(self, cmd_timeout_s=0.5, odom_timeout_s=1.0, stale_s=3.0):
+        """何も届いていない状態から始める(timeout は、古いとみなすまでの時間)."""
         self.cmd_timeout_s = cmd_timeout_s      # 指令がこれ以上来なければ、止まっているとみなす
         self.odom_timeout_s = odom_timeout_s    # /odom や矢印がこれ以上来なければ、表示しない
         self.stale_s = stale_s                  # 状態がこれ以上来なければ「届いていない」
@@ -308,11 +310,13 @@ class ConsoleState:
     # ---- 書き込む(ROS のコールバックから) ----
 
     def on_cmd(self, vx, vy, omega, now):
+        """速度の指令(cmd_vel)を覚えておく."""
         with self._lock:
             self._cmd = (vx, vy, omega)
             self._cmd_time = now
 
     def on_odom(self, x, y, yaw, vx, vy, omega, now):
+        """オドメトリの位置と速さを覚え、通った跡(trail)を少しずつ足す."""
         with self._lock:
             self._pose = (x, y, yaw)
             self._actual = (vx, vy, omega)
@@ -388,6 +392,7 @@ class ConsoleState:
             self._settings.setdefault(node, {}).update(values)
 
     def set_setting_message(self, node, text):
+        """設定タブに出す、そのノードの知らせを入れる."""
         with self._lock:
             self._setting_messages[node] = text
 
@@ -397,6 +402,7 @@ class ConsoleState:
             self._field_info = dict(info)
 
     def on_joy(self, axes, buttons, now):
+        """ゲームパッドの入力(/joy)を覚えておく."""
         with self._lock:
             self._joy = (now, tuple(float(a) for a in axes), tuple(int(b) for b in buttons))
 
@@ -422,6 +428,7 @@ class ConsoleState:
             self._truth_time = now
 
     def set_nav_ready(self, ready):
+        """自動操縦(Nav2)が使えるかを覚えておく."""
         with self._lock:
             self._nav_ready = bool(ready)
 
@@ -485,12 +492,14 @@ class ConsoleState:
                 self._history.popleft()
 
     def clear_trail(self):
+        """通った跡を消す."""
         with self._lock:
             self._trail.clear()
 
     # ---- 読む(画面から) ----
 
     def snapshot(self, now, with_history=True) -> Snapshot:
+        """今の全部の値をまとめて写し取る(画面はこれだけを見て描く。古い値はここで消す)."""
         with self._lock:
             snap = Snapshot(pose=self._pose, trail=list(self._trail), drive=self._drive)
             if self._cmd_time is not None and now - self._cmd_time < self.cmd_timeout_s:
@@ -544,6 +553,7 @@ class ConsoleState:
             return snap
 
     def _stm_rows(self, now):
+        """基板ごとの、指令と状態の表の行を作る."""
         rows = []
         for dev_id in sorted({k[0] for k in self._stm}):
             parts = []
@@ -559,6 +569,7 @@ class ConsoleState:
         return rows
 
     def _stopped(self, now):
+        """今止まっているか(押した直後は自分の指示、それ以外は足回りからの知らせを信じる)."""
         # ボタンを押した直後は、足回りの知らせ(1 秒ごと)がまだ古いので、自分の指示を信じる
         recent = self._stop_sent_time is not None and now - self._stop_sent_time < 1.5
         fresh = (self._stop_reported_time is not None
@@ -569,6 +580,7 @@ class ConsoleState:
 
     @staticmethod
     def _capped(command, actual):
+        """実際の速さが指令に届いていない(頭打ち)なら True."""
         if actual is None:
             return False
         # どれか 1 つでも、実際が指令の 8 割に届いていなければ「頭打ち」
@@ -576,6 +588,7 @@ class ConsoleState:
 
     @staticmethod
     def _summary(snap):
+        """全体の状態を 1 つにまとめる(停止中・エラー・注意・ふつう)."""
         if snap.stopped:
             return WARN, '停止中'
         bad = [r for r in snap.rows if r.level in (ERROR, STALE)]
