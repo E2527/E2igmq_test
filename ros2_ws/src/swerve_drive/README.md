@@ -131,7 +131,7 @@ ros2 launch swerve_drive swerve.launch.py sim:=true console:=true
 - **わざと故障させる**:STM32 を止める / 状態に NaN を混ぜる / 状態を落とす割合 / タイヤの滑り / 向きのずれ / LiDAR のばらつき。止まる仕組みやエラーの表示、オドメトリのずれを確かめられます。
 - **ずれ**:灰色の三角がシミュレーションの「本当の位置」、黒い三角がオドメトリから見た位置です。滑りや向きのずれを入れると、オドメトリはずれていきます。シミュレーターでは AMCL が動いていて、LiDAR と地図を重ねてずれを直すので、黒い三角は灰色の三角の近くにもどります(`./sim.sh noamcl` だと直さず、離れていく。[robot_nav の README](../robot_nav/README.md#地図とのずれを直すamcl))。
 - **Gazebo で動かす**:`./sim.sh gz` で、ロボットの動き(壁にぶつかると止まる)と LiDAR を Gazebo にまかせます。3D の画面も開きます(重いときは `./sim.sh gznogui`)。この表の機能はそのまま使えます([robot_gazebo の README](../robot_gazebo/README.md))。
-- **動作チェック**:自動操縦の 16 ケース([robot_nav の README](../robot_nav/README.md#折り返しの確認16-ケース))を自動で走らせて、合格・不合格・理由を表に出します。`./sim.sh nav` で開いて「▶ チェック開始」、または `./sim.sh check` で開いたらすぐ始まります。結果は `~/ros2_ws/check_results/` にも保存されます。
+- **動作チェック**:自動操縦の 16 ケース([robot_nav の README](../robot_nav/README.md#折り返しの確認16-ケース))を自動で走らせて、合格・不合格・理由を表に出します。`./sim.sh nav` で開いて「▶ チェック開始」、または `./sim.sh check` で開いたらすぐ始まります。進み具合(何ケース目か、残り時間の目安)は、タブの進捗バーと道具バーに出ます。走っている間に地図の上の位置(AMCL)が本当の位置から大きくずれたら「位置を見失った」で不合格にし、全部終わる・止めると、ロボットはスタート位置に戻ります。結果は `~/ros2_ws/check_results/` にも保存されます。
 
 シミュレーターは、実機の `stm_bridge` の知らせが届くと、道具バーに注意を出します。実機はロボットコンソールで動かしてください。
 
@@ -324,5 +324,5 @@ STM32 のギア比・エンコーダのカウント数・モーターの上限�
 ## これからやること
 
 - **STM32 側**:差動ミキシングと向きの制御は `firmware/motor_node_f303k8`(`APP=swerve`)にあります。絶対角度センサーを付けたら、`app_swerve.c` の `update_module_angle()` を書き換えます。
-- **自動操縦**:`robot_nav`(Nav2)で、シミュレーションでは試せます。実機で試す・Pi で動かすのはこれから。
+- **自動操縦**:`robot_nav`(Nav2)で、シミュレーションの動作チェック(16 ケース)は合格しています。実機で試す・Pi で動かすのはこれから。
 - **オドメトリの精度**:タイヤが滑るとずれるので、IMU を足して robot_localization で合成できます(`./sim.sh imu`、実機は `imu:=true`。`publish_tf: false` は起動ファイルが自動でやる。[robot_nav の README](../robot_nav/README.md) の「IMU」)。
