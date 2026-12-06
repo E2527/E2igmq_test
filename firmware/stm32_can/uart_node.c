@@ -1,3 +1,8 @@
+/*
+ * UART(シリアル)でつなぐときの通信。CAN と同じ ID・中身を、次の形の「フレーム」にして送る:
+ *   [0xAA][0x55][ID 下位][ID 上位][LEN][DATA × LEN][CRC 下位][CRC 上位]
+ * CRC は ID〜DATA から計算する(CRC-16/MODBUS)。受け取りは 1 バイトずつ割り込みで feed() に入れる
+ */
 #include "uart_node.h"
 
 #include <string.h>
@@ -7,6 +12,7 @@
 #define MAX_DATA 8u
 #define FRAME_MAX (2u + 3u + MAX_DATA + 2u)
 
+/* 受け取りの状態: 区切り 1 バイト目を待つ → 2 バイト目を待つ → 中身を読む */
 enum { WAIT_SYNC0, WAIT_SYNC1, READ_BODY };
 
 static UART_HandleTypeDef *s_huart;
@@ -33,6 +39,7 @@ static uint8_t s_tx[FRAME_MAX];
 static const param_table_t *s_params;
 static param_queue_t s_param_queue;
 
+/* CRC-16/MODBUS: 途中でバイトが化けていないかを確かめる数(Pi 側の stm_bridge と同じ計算) */
 static uint16_t crc16_modbus(const uint8_t *data, size_t len)
 {
     uint16_t crc = 0xFFFF;
@@ -45,11 +52,13 @@ static uint16_t crc16_modbus(const uint8_t *data, size_t len)
     return crc;
 }
 
+/* 次の 1 バイトの受け取りを始める(届くと uart_node_on_rx_cplt が呼ばれる) */
 static void start_receive(void)
 {
     HAL_UART_Receive_IT(s_huart, &s_rx_byte, 1);
 }
 
+/* CRC が合ったフレームを、ID で振り分ける(割り込みの中で呼ばれる) */
 static void handle_frame(uint16_t id, const uint8_t *data, uint8_t len)
 {
     if (id == PARAM_REQUEST_BASE + s_id) {
@@ -65,6 +74,7 @@ static void handle_frame(uint16_t id, const uint8_t *data, uint8_t len)
     s_cmd_received = true;
 }
 
+/* 届いた 1 バイトを状態に合わせて処理する。途中でおかしくなったら区切りを探し直す */
 static void feed(uint8_t byte)
 {
     switch (s_state_machine) {
@@ -119,6 +129,7 @@ HAL_StatusTypeDef uart_node_init(UART_HandleTypeDef *huart, uint8_t id)
     return HAL_UART_Receive_IT(huart, &s_rx_byte, 1);
 }
 
+/* 次に送る状態を入れておく(送るのは uart_node_update) */
 void uart_node_set_state(const float *values, uint8_t n)
 {
     if (n > UART_NODE_MAX_FLOATS) {
@@ -130,6 +141,7 @@ void uart_node_set_state(const float *values, uint8_t n)
     __enable_irq();
 }
 
+/* 最後に届いた指令を読む。timeout_ms より古ければ 0 を返す(呼ぶ側はモーターを止める) */
 uint8_t uart_node_get_command(float *values, uint8_t max, uint32_t timeout_ms)
 {
     __disable_irq();
@@ -162,6 +174,7 @@ void uart_node_set_params(const param_table_t *table)
     s_params = table;
 }
 
+/* メインループから何度も呼ぶ。送信は 1 度に 1 つ(割り込みで送るので、終わるまで次は送れない) */
 void uart_node_update(void)
 {
     if (s_huart->gState != HAL_UART_STATE_READY) {

@@ -1,9 +1,14 @@
+/*
+ * 通信で読み書きできる設定値の一覧(番号 → 読む関数・書く関数・範囲)。
+ * 2 モーター基板とスワーブ基板で一覧が違う(スワーブには向きの制御のゲインが増える)
+ */
 #include "control_params.h"
 
 #include <stddef.h>
 
 #define CTX(p) ((control_params_ctx_t *)(p))
 
+/* どちらのファームウェアか(Pi 側が、使える番号を知るのに使う。読むだけ) */
 static float get_firmware(void *ctx)
 {
     return CTX(ctx)->module != NULL ? CONTROL_FIRMWARE_SWERVE : CONTROL_FIRMWARE_MOTORS;
@@ -59,6 +64,7 @@ static float get_store(void *ctx)
     return now == c->defaults_crc ? PARAM_STORE_DEFAULTS : PARAM_STORE_CHANGED;
 }
 
+/* 1 を書く → 今のゲインをフラッシュに保存 / 0 を書く → 保存を消す(次の起動から app_config.h の値) */
 static void set_store(void *ctx, float v)
 {
     control_params_ctx_t *c = CTX(ctx);
@@ -88,6 +94,7 @@ static void set_store(void *ctx, float v)
     }
 }
 
+/* スワーブの向き(rad)。書くと、その向きに回す(調整・テスト用。保存はしない) */
 static float get_angle(void *ctx)
 {
     return CTX(ctx)->module->angle;
@@ -118,6 +125,7 @@ static const param_entry_t k_swerve_entries[] = {
     {PARAM_ID_ANGLE, -3.2f, 3.2f, get_angle, set_angle},
 };
 
+/* 基板に合わせて一覧を選ぶ(module があればスワーブ) */
 void control_params_init(param_table_t *table, control_params_ctx_t *ctx)
 {
     table->ctx = ctx;
@@ -131,6 +139,7 @@ void control_params_init(param_table_t *table, control_params_ctx_t *ctx)
     }
 }
 
+/* 起動のときに 1 回: フラッシュに保存したゲインがあれば読み込む(結果は param_store_load と同じ) */
 int control_params_load(control_params_ctx_t *ctx)
 {
     ctx->defaults_crc = param_store_values_crc(ctx->table);
