@@ -255,3 +255,22 @@ def test_example_field_has_match():
     import os
     field = fm.load_field(os.path.join(os.path.dirname(__file__), '..', 'fields', 'example.yaml'))
     assert set(field.start_poses) >= {'red', 'blue'} and field.mirror == 'y'
+
+
+def test_field_info_has_size_and_obstacles():
+    """/field/info に、広さと通れない物(LLM が手順を作るときに使う)が入るか."""
+    field = fm.parse_field({
+        'field': {'x_range': [-3, 3], 'y_range': [-2, 2], 'border': 0.05, 'step_height': 0.01},
+        'shapes': [{'type': 'box', 'name': '台', 'x': -1.2, 'y': 0.5, 'size_x': 0.6, 'size_y': 0.4},
+                   {'type': 'circle', 'name': '柱', 'x': 1.5, 'y': 0.6, 'radius': 0.15},
+                   {'type': 'box', 'name': 'テープ', 'x': 0, 'y': 0, 'size_x': 1, 'size_y': 0.05,
+                    'height': 0.002}]})
+    info = fm.field_info(field)
+    assert info['x_range'] == [-3.0, 3.0] and info['y_range'] == [-2.0, 2.0]
+    assert info['border'] == 0.05
+    assert [s['name'] for s in info['shapes']] == ['台', '柱']      # 通れるテープは入れない
+    table, pillar = info['shapes']
+    assert table['kind'] == 'box' and table['x_range'] == pytest.approx([-1.5, -0.9])
+    assert table['y_range'] == pytest.approx([0.3, 0.7])
+    assert pillar['radius'] == 0.15 and pillar['x_range'] == pytest.approx([1.35, 1.65])
+    assert json.loads(json.dumps(info)) == info                    # JSON にして送れる

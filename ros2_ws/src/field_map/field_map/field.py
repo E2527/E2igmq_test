@@ -131,10 +131,27 @@ def _parse_match(info):
 
 
 def field_info(field):
-    """ロボットコンソールに送る、試合の情報(/field/info の JSON にする辞書)."""
+    """
+    ロボットコンソールに送る、試合の情報(/field/info の JSON にする辞書).
+
+    広さと、通れない物の名前・おおよその場所(上から見て、図形がちょうど入る四角)も入れる
+    (ロボットコンソールの「LLM に頼む」が、自動の手順を作るときに使う)。
+    """
+    shapes = []
+    for shape in field.shapes:
+        if not field.blocks(shape, NAV):
+            continue
+        x0, x1, y0, y1 = shape.bounds()
+        item = {'name': shape.name, 'kind': shape.kind,
+                'x_range': [round(x0, 3), round(x1, 3)], 'y_range': [round(y0, 3), round(y1, 3)]}
+        if shape.kind == 'circle':
+            item['radius'] = round(shape.radius, 3)
+        shapes.append(item)
     return {'name': field.name,
             'start_poses': {k: list(v) for k, v in field.start_poses.items()},
-            'match_duration_s': field.match_duration_s, 'mirror': field.mirror}
+            'match_duration_s': field.match_duration_s, 'mirror': field.mirror,
+            'x_range': [field.x_min, field.x_max], 'y_range': [field.y_min, field.y_max],
+            'border': field.border, 'shapes': shapes}
 
 
 def parse_field(data, name='field'):

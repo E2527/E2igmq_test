@@ -5,6 +5,7 @@
 #   ROS_DOMAIN_ID=42
 #   ROS_STATIC_PEERS=192.168.0.10   # Wi-Fi でマルチキャストが届かないときだけ。相手の IP アドレス
 #   DRIVE=omni                      # Pi の drive でオムニホイールの足回りを使うとき(既定は swerve)
+#   LLM_URL=http://192.168.0.5:1234 # 「LLM に頼む」の LM Studio が、ほかの PC にあるとき(robot_nav の README)
 
 x-ros-network: &ros-network
   ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
@@ -48,6 +49,10 @@ services:
       # 音の送り先。前から順に試す(WSLg → Linux の PipeWire)。Linux のユーザーの UID が 1000 でないときは
       # dev.sh が CONTAINER_PULSE_SERVER を自分の UID のものにする
       PULSE_SERVER: ${CONTAINER_PULSE_SERVER:-unix:/mnt/wslg/PulseServer unix:/run/host-user/1000/pulse/native}
+      # ロボットコンソールの「LLM に頼む」(自動の手順を日本語で作る)のつなぎ先とモデル。
+      # 空なら LM Studio の既定(localhost:1234。WSL なら Windows 側も)と、名前に qwen3-vl が入るモデル
+      LLM_URL: ${LLM_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
 
   # ビルドだけ実行して終了する(CI や確認用)
   build:

@@ -3,12 +3,15 @@
 
     MatchBar   … 道具バー: 赤 / 青、試合の残り時間、開始 / 止める、リセット、スタート位置に合わせる
     RouteGroup … 「自動操縦」タブの「自動の手順」: 作る・保存・読み込む・実行
-                 (地図で並べた経由地点を「走る」として足す。待つ・合図も足せる)
+                 (地図で並べた経由地点を「走る」として足す。待つ・合図も足せる。
+                  日本語で頼んで、LM Studio の LLM に作らせることもできる)
 
-計算(手順のファイル、反転、実行、タイマー)は routes.py。画面への組み込みは robot_console.py。
+計算(手順のファイル、反転、実行、タイマー)は routes.py、LLM に頼むところは route_llm.py。
+画面への組み込みは robot_console.py。
 """
 
 import os
+import threading
 import time
 
 from PyQt5.QtCore import pyqtSignal, Qt
@@ -16,6 +19,7 @@ from PyQt5.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QGroupBox, QH
                              QLineEdit, QListWidget, QPushButton, QVBoxLayout, QWidget)
 
 from . import console_theme as th
+from . import route_llm as rl
 from . import routes as rt
 
 TIME_COLORS = {'ready': th.TEXT, 'run': th.GOOD, 'last30': th.WARN, 'last10': th.BAD,
@@ -126,6 +130,23 @@ class RouteGroup(QGroupBox):
         self.steps.setMinimumHeight(110)
         column.addWidget(self.steps)
 
+        ask = QHBoxLayout()
+        self.ask_box = QLineEdit()
+        self.ask_box.setPlaceholderText('日本語で頼む(例: 台の下を通って柱の左へ。'
+                                        '着いたら 1 秒待って arm_open)')
+        self.ask_box.setToolTip('PC の LM Studio のモデルが、手順を作ります(今の手順を直すのも頼める)。\n'
+                                'できたら地図の紫の点線で確かめてから、保存・実行してください')
+        self.ask_box.setFocusPolicy(Qt.ClickFocus)
+        self.ask_box.returnPressed.connect(self.ask_llm)
+        ask.addWidget(self.ask_box, 1)
+        self.ask_button = _button('LLM に頼む', self.ask_llm)
+        ask.addWidget(self.ask_button)
+        self.undo_button = _button('戻す', self.undo_llm)
+        self.undo_button.setToolTip('LLM に頼む前の手順に戻す')
+        self.undo_button.setEnabled(False)
+        ask.addWidget(self.undo_button)
+        column.addLayout(ask)
+
         add = QHBoxLayout()
         add.addWidget(_button('並べた点を「走る」で足す', self.add_go))
         self.wait_box = QDoubleSpinBox()
@@ -166,6 +187,11 @@ class RouteGroup(QGroupBox):
         column.addWidget(self.status)
 
         self.runner = rt.RouteRunner()
+        self.llm_client = None          # 初めて頼んだときに作る(LM Studio を探す)
+        self.llm_job = 0                # 頼んだ回の番号(「新しく」「読み込む」で、前の答えを捨てる)
+        self.llm_answer = None          # (番号, Result か LlmError)。別のスレッドが入れる
+        self.llm_started = None         # 考えている間は、頼んだ時刻
+        self.route_before_llm = None    # 「戻す」用: (手順, 名前)
         self.refresh_choices()
         self.show_route()
 
@@ -207,8 +233,89 @@ class RouteGroup(QGroupBox):
 
     def new(self):
         self.runner.stop()
+        self.forget_llm()
         self.route = rt.Route(team=self.team())
         self.name_box.clear()
+        self.show_route()
+
+    # ---- LLM に頼む(route_llm.py) ----
+
+    def ask_llm(self):
+        request = self.ask_box.text().strip()
+        if not request or self.llm_started is not None:
+            return
+        snap = self.console.node.state.snapshot(time.monotonic(), with_history=False)
+        if not snap.field_info:
+            self.status.setText('フィールドの情報(/field/info)が来ていません。'
+                                'シミュレーター(./sim.sh)か field_map を起動してください')
+            return
+        team = self.team()
+        current = rt.steps_for_team(self.route, team, self.mirror_axis())
+        radius = getattr(self.console.node, 'robot_radius', None) or 0.35
+        clearance = snap.grid.clearance if snap.grid is not None else None
+        pose, info = snap.map_pose, dict(snap.field_info)
+        if self.llm_client is None:
+            self.llm_client = rl.Client()
+        client = self.llm_client
+        self.llm_job += 1
+        job = self.llm_job
+
+        def work():
+            try:
+                result = rl.make_route(request, info, team, client, radius, pose, current,
+                                       clearance)
+            except rl.LlmError as e:    # つながらない、答えがおかしい
+                result = e
+            except Exception as e:      # 思わぬエラーでも、画面に出して、また押せるようにする
+                result = rl.LlmError(f'{type(e).__name__}: {e}')
+            self.llm_answer = (job, result)
+
+        self.llm_started = time.monotonic()
+        self.ask_button.setEnabled(False)
+        threading.Thread(target=work, daemon=True).start()
+
+    def poll_llm(self, now):
+        """LLM の答えが来ていれば、手順にする(画面のスレッドで呼ぶ)."""
+        if self.llm_started is None:
+            return
+        answer = self.llm_answer
+        if answer is None or answer[0] != self.llm_job:
+            self.status.setText(f'LLM が考えています({now - self.llm_started:.0f} 秒)…'
+                                'はじめはモデルの読み込みで 1 分ほどかかることがあります')
+            return
+        self.forget_llm()
+        result = answer[1]
+        if isinstance(result, Exception):
+            self.status.setText(f'LLM で作れませんでした: {result}')
+            return
+        self.route_before_llm = (self.route, self.name_box.text())
+        self.undo_button.setEnabled(True)
+        result.route.turn, result.route.waypoints = self.route.turn, self.route.waypoints
+        self.route = result.route
+        if not self.name_box.text().strip():
+            self.name_box.setText(result.route.name)
+        lines = [f'LLM が作りました: {result.plan}' if result.plan else 'LLM が作りました']
+        if result.problems:
+            lines.append(f'⚠ {result.tries} 回頼んでも直らなかった所があります'
+                         '(頼み直すか、手で直してください):')
+            lines += result.problems[:3]
+        lines.append('地図の紫の点線で確かめて、よければ「保存」。やめるなら「戻す」')
+        self.show_route()
+        self.status.setText('\n'.join(lines))
+
+    def forget_llm(self):
+        """考えている途中の答えを待たない(来ても捨てる)."""
+        self.llm_job += 1
+        self.llm_answer, self.llm_started = None, None
+        self.ask_button.setEnabled(True)
+
+    def undo_llm(self):
+        if self.route_before_llm is None:
+            return
+        (self.route, name), self.route_before_llm = self.route_before_llm, None
+        self.name_box.setText(name)
+        self.undo_button.setEnabled(False)
+        self.status.setText('LLM に頼む前の手順に戻しました')
         self.show_route()
 
     # ---- 保存・読み込み ----
@@ -248,6 +355,7 @@ class RouteGroup(QGroupBox):
         except (OSError, rt.RouteError) as e:
             self.status.setText(f'読み込めませんでした: {e}')
             return
+        self.forget_llm()
         self.name_box.setText(name)
         self.console.set_turn(self.route.turn)
         self.console.set_waypoints(self.route.waypoints)
@@ -272,6 +380,7 @@ class RouteGroup(QGroupBox):
 
     def tick(self, now, snap):
         """30 回/秒。実行中なら、次の手順に進める(update は Qt の名前なので使わない)."""
+        self.poll_llm(now)
         if not self.runner.active:
             return
         for action, value in self.runner.update(now, snap.nav_phase):

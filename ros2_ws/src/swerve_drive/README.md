@@ -56,6 +56,7 @@ STM32 から返ってくる実際の向きと速さから、ロボットがど�
 | `launch/drive_common.launch.py` | スワーブとオムニで共通の部分(シミュレーションの世界、`cmd_vel_mux`、自動操縦、teleop) |
 | `swerve_drive/battery_monitor.py` / `battery.py` | バッテリーの電圧を見て、低くなったら `/diagnostics` で知らせる(計算は `battery.py`、`test/test_battery.py`) |
 | `swerve_drive/cmd_vel_mux.py` / `cmd_mux.py` | 手で操縦する指令と自動操縦の指令をまとめて `/cmd_vel` に出す(手が優先。計算は `cmd_mux.py`、`test/test_cmd_mux.py`) |
+| `swerve_drive/route_llm.py` | 日本語の頼みから、自動の手順を LM Studio の LLM に作らせる(コンソールの「LLM に頼む」。ROS なし、`test/test_route_llm.py`) |
 | `swerve_drive/nav_check.py` | シミュレーターの**動作チェック**(自動操縦の 16 ケースを自動で走らせて合否を出す。ROS なし、`test/test_nav_check.py`) |
 | `test/test_kinematics.py` | 計算のテスト(`colcon test` で実行される) |
 
