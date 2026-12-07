@@ -68,6 +68,7 @@ echo "ROS_DOMAIN_ID=42" > ~/e2igmq_test/.env
 - `.env` は git に入りません(`.gitignore`)。PC ごとに作ります。
 - Wi-Fi でつながらないときは `ROS_STATIC_PEERS=相手のIP` も書きます(詳しくは [swerve_drive の README](../ros2_ws/src/swerve_drive/README.md#wi-fi-でつながらないとき))。
 - オムニホイールにするときは `DRIVE=omni` も書きます(書かなければスワーブ)。
+- Wi-Fi のルーターがない場所(大会会場など)では、Pi を Wi-Fi の親機にします([ルーターなしでつなぐ](#ルーターなしでつなぐ))。
 
 PC 側は、`.env` を作ったあとに `docker compose up -d dev` でコンテナを作り直します。
 
@@ -96,6 +97,44 @@ PC で:
 ```
 
 詳しくは [swerve_drive の README の「実機を PC から Wi-Fi で操縦する」](../ros2_ws/src/swerve_drive/README.md#2-実機を-pc-から-wi-fi-で操縦する) を見てください。
+
+## ルーターなしでつなぐ
+
+ROS 2 の通信は、PC と Pi が**同じネットワークにいれば**つながります。ルーターがなくても、Pi か PC のどちらかが Wi-Fi の親機(アクセスポイント)になれば大丈夫です。
+
+### 方法 1:Pi を親機にする(おすすめ)
+
+ロボットに載っている Pi が Wi-Fi を出して、PC がそこにつなぎます。ロボットとセットで持ち運べるので、大会会場でも同じ形で使えます。
+
+Pi で(Raspberry Pi OS Bookworm。最初の 1 回だけ):
+
+```bash
+sudo raspi-config     # Localisation Options → WLAN Country → JP(5 GHz を使うのに必要)
+sudo nmcli device wifi hotspot ifname wlan0 ssid robot-ap password "8文字以上のパスワード" band a
+sudo nmcli connection modify Hotspot connection.autoconnect yes   # 再起動しても親機になる
+```
+
+- PC は Wi-Fi の一覧から `robot-ap` を選んでつなぐだけです。
+- Pi の IP アドレスはふつう `10.42.0.1` になります(`ip -4 addr show wlan0` で確認)。
+- `band a` は 5 GHz、`band bg` は 2.4 GHz です。5 GHz のほうが混みにくいです。
+- 親機をやめて家の Wi-Fi に戻すときは `sudo nmcli connection down Hotspot`(ずっと使わないなら `sudo nmcli connection modify Hotspot connection.autoconnect no` も)。
+
+### 方法 2:PC を親機にする
+
+Fedora なら、設定 → Wi-Fi → 右上のメニュー →「Wi-Fi アクセスポイントをオンにする」。Pi がその Wi-Fi に自動でつながるように、前もって設定しておく必要があります。PC を閉じたり、スリープしたりすると切れます。
+
+### 方法 3:LAN ケーブルで直接つなぐ
+
+設定や動作確認のときには一番確実です(走らせるときはケーブルがじゃまなので、方法 1 にします)。
+
+### 注意すること
+
+- **Pi を親機にしている間、Pi はインターネットにつながりません**。新しいイメージ(`./docker/pi/pull-image.sh`)や `git pull` は、親機にする前か、LAN ケーブルでネットにつないで済ませておきます。
+- **見つからないとき**:親機によっては、相手を自動で探す通信(マルチキャスト)が届かないことがあります。両方の `.env` に相手の IP アドレスを書きます。
+  - PC の `.env`:`ROS_STATIC_PEERS=10.42.0.1`(Pi の IP)
+  - Pi の `.env`:`ROS_STATIC_PEERS=PC の IP`(PC で `ip -4 addr` を実行し、`10.42.0.` で始まるもの)
+- **Fedora のファイアウォール**:新しい Wi-Fi につなぐと、別のファイアウォールの設定(ゾーン)が使われて、ROS 2 の通信が止められることがあります。見えないときは [swerve_drive の README の「Wi-Fi でつながらないとき」](../ros2_ws/src/swerve_drive/README.md#wi-fi-でつながらないとき)を見てください。
+- **大会のルール**:大会によっては、使ってよい Wi-Fi の周波数やチャンネルが決まっています。ルールを確認してください。
 
 ## CAN を使うとき(Pi の設定)
 
