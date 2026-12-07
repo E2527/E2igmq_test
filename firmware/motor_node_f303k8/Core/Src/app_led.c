@@ -25,6 +25,7 @@
 static uint32_t s_last_tick;
 static float s_phase;   /* 点滅の位置(0〜1)。0〜0.5 が点灯 */
 
+/* 起動のときに 1 回: 通信を準備する */
 void app_init(void)
 {
     if (link_init() != HAL_OK) {
@@ -33,6 +34,7 @@ void app_init(void)
     s_last_tick = HAL_GetTick();
 }
 
+/* main の while から何度も呼ぶ。1 ms たつごとに 1 回、制御を進める */
 void app_loop(void)
 {
     uint32_t now = HAL_GetTick();

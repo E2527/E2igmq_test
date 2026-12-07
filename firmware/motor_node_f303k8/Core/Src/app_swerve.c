@@ -39,6 +39,7 @@ static control_params_ctx_t s_params_ctx;
 static param_table_t s_params;      /* ゲインと向きを通信で読み書きする(ロボットコンソールの「調整」タブ) */
 static uint32_t s_last_tick;
 
+/* 起動のときに 1 回: モーター・通信・設定値を準備する */
 void app_init(void)
 {
     app_motors_init(s_motors);
@@ -86,6 +87,7 @@ static void test_target(uint32_t now, float *angle, float *wheel)
 }
 #endif
 
+/* main の while から何度も呼ぶ。1 ms たつごとに 1 回、制御を進める */
 void app_loop(void)
 {
     uint32_t now = HAL_GetTick();

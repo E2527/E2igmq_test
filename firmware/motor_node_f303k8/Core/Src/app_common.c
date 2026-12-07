@@ -1,3 +1,7 @@
+/*
+ * どのアプリ(app.c / app_swerve.c)でも使う部分:
+ *   モーター 2 個の準備、ゲインをフラッシュの最後のページに保存する読み書き、状態の LED
+ */
 #include "app_common.h"
 
 #include <math.h>
@@ -9,6 +13,7 @@
 /* リンカスクリプト(STM32F303K8Tx_FLASH.ld)の、ゲインの保存用のページ */
 extern const uint8_t _param_store_start[];
 
+/* モーター 1 個の設定(ピン・タイマー・向き・ゲイン)を入れて、回せる状態にする */
 static void setup_motor(motor_t *m, uint32_t pwm_channel, GPIO_TypeDef *dir_port, uint16_t dir_pin,
                         TIM_HandleTypeDef *enc_tim, int8_t dir_sign, int8_t enc_sign)
 {
@@ -26,6 +31,7 @@ static void setup_motor(motor_t *m, uint32_t pwm_channel, GPIO_TypeDef *dir_port
     motor_start(m);
 }
 
+/* モーター 2 個を準備する(ピンとタイマーの割り当ては README の「ピンの割り当て」) */
 void app_motors_init(motor_t motors[2])
 {
     setup_motor(&motors[0], TIM_CHANNEL_1, MOTOR1_DIR_GPIO_Port, MOTOR1_DIR_Pin, &htim2,
@@ -38,12 +44,14 @@ void app_motors_init(motor_t motors[2])
 
 static motor_t *s_store_motors;
 
+/* 保存用のページの中身(フラッシュはそのまま読める) */
 static const uint8_t *store_read(void *ctx)
 {
     (void)ctx;
     return _param_store_start;
 }
 
+/* 保存用のページを消す(消すと全部 0xFF になる)。0 = 成功、-1 = 失敗 */
 static int store_erase(void *ctx)
 {
     (void)ctx;
@@ -59,6 +67,7 @@ static int store_erase(void *ctx)
     return status == HAL_OK ? 0 : -1;
 }
 
+/* ページを消してから、4 バイトずつ書く。0 = 成功、-1 = 失敗 */
 static int store_write(void *ctx, const uint8_t *data, uint32_t len)
 {
     /* 書いている間は(Flash から命令を読めないので)制御が止まる。止まる前に力を抜いておく */
@@ -84,17 +93,20 @@ static int store_write(void *ctx, const uint8_t *data, uint32_t len)
 
 static const param_storage_t k_flash_storage = {store_read, store_write, store_erase, NULL};
 
+/* フラッシュに保存する口を返す(書く前に力を抜くモーターも覚えておく) */
 const param_storage_t *app_param_storage(motor_t motors[2])
 {
     s_store_motors = motors;
     return &k_flash_storage;
 }
 
+/* 2 個とも止まっていれば true(回っている間は、フラッシュに書かない) */
 bool app_motors_idle(float speed1, float speed2)
 {
     return fabsf(speed1) < APP_STORE_IDLE_SPEED && fabsf(speed2) < APP_STORE_IDLE_SPEED;
 }
 
+/* 基板の LED: 指令が届いていればゆっくり(0.5 秒)、届いていなければ速く(0.1 秒)点滅 */
 void app_status_led(uint32_t now, bool running)
 {
     static uint32_t s_last_toggle;

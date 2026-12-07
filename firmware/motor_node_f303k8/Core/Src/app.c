@@ -29,6 +29,7 @@ static param_table_t s_params;      /* ゲインを通信で読み書きする(�
 static uint32_t s_last_tick;
 static bool s_running;
 
+/* 起動のときに 1 回: モーター・通信・設定値を準備する */
 void app_init(void)
 {
     app_motors_init(s_motors);
@@ -43,6 +44,7 @@ void app_init(void)
     s_last_tick = HAL_GetTick();
 }
 
+/* main の while から何度も呼ぶ。1 ms たつごとに 1 回、制御を進める */
 void app_loop(void)
 {
     uint32_t now = HAL_GetTick();

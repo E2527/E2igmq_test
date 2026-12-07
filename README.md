@@ -46,6 +46,8 @@ PC と Pi は同じ ROS 2 なので、**Pi がなくても PC だけで全部動
 
 困ったときは [docs/troubleshooting.md](docs/troubleshooting.md)(よくあるトラブルと直し方)を見てください。
 
+**コードを読むとき**:どのファイルも、先頭に「何をするファイルか」、関数ごとに 1 行の説明を書いてあります。まずファイルの先頭と、各パッケージの README の「ファイル」の表から読むと、全体がつかみやすいです。
+
 ---
 
 ## いつもの使い方
@@ -68,6 +70,10 @@ git pull origin main      # 最新にする
 | シミュレーション(オムニ) | `./sim.sh omni` |
 | STM32 のプログラムまで含めたシミュレーション | `./sim.sh fw` |
 | rviz2 も開く / ゲームパッドでも操縦 | 後ろに `rviz` / `joy` を付ける(例:`./sim.sh fw rviz`) |
+| 自動操縦(Nav2)も起動する。「自動操縦」タブで地図をクリックして走らせる | `./sim.sh nav` |
+| 自動操縦の動作チェック(16 ケース)を自動で走らせて合否を出す | `./sim.sh check`(5〜10 分) |
+| IMU(ジャイロ)をオドメトリと合わせて試す | `./sim.sh imu` |
+| 物理と LiDAR を Gazebo にまかせる(重い。Gazebo が入っているときだけ) | `./sim.sh gz`(画面なしは `./sim.sh gznogui`) |
 | 実機を PC から操縦する(ロボットコンソール) | `./console.sh` |
 | ギア比と寸法の設定画面 | `ros ros2 run swerve_drive drive_setup` |
 | フィールドの形を編集する画面 | `ros ros2 run field_map field_editor` |
@@ -138,24 +144,29 @@ e2igmq_test/
 | STM32 への書き込み、USB シリアルでの通信 | ✅ 実機で確認済み |
 | スワーブ・オムニの足回り(Pi 側の計算) | ✅ シミュレーションで確認済み |
 | スワーブのファームウェア(`APP=swerve`)を実機のモーターで | ⬜ まだ |
+| ゲインの調整(「調整」タブ)と STM32 のフラッシュへの保存(#22) | 🔶 できた。シミュレーション(`./sim.sh fw`)で確認済み、実機の STM32 での確認はまだ |
 | Raspberry Pi で動かす、Wi-Fi での操縦 | ⬜ まだ |
 | CAN での通信 | ⬜ まだ(先に [クロックの注意](firmware/motor_node_f303k8/README.md#can-を実機で使う前にクロックの精度) を読む) |
-| フィールドの地図(`field_map`) | ✅ 作れる。画面で編集・図をなぞれる(フィールドの形はまだ例) |
-| 自動操縦(Nav2) | 🔶 シミュレーションで試せる(`./sim.sh nav`)。実機はまだ |
+| フィールドの地図(`field_map`) | ✅ 作れる。画面で編集・図をなぞれる・赤青のスタート位置(フィールドの形はまだ例) |
+| 自動操縦(Nav2) | 🔶 シミュレーションの動作チェック(16 ケース)は合格(`./sim.sh check`)。実機・Pi はまだ |
+| 自動の手順(#19)、試合タイマーと赤・青の切り替え(#20) | ✅ できた(シミュレーションで確認済み) |
+| バッテリーの電圧の表示(#23) | 🔶 表示と警告はできた。電圧を測る部品(STM32 の ADC か電圧計)はまだ決めていない |
+| IMU とオドメトリを合わせる(#25) | 🔶 シミュレーションで試せる(`./sim.sh imu`)。実機の IMU とドライバーはまだ |
+| Gazebo でのシミュレーション | 🔶 対応した(`./sim.sh gz`)。Gazebo の入った PC での確認はまだ |
+| コードの説明(コメント・docstring) | ✅ 全部のファイルに付けた。書き方は [docs/development.md](docs/development.md#コードに説明を書く) |
 
 ### これからやること(候補)
 
 GitHub の **Issue** にしてあります。やると決めたものから順に進め、終わったら上の表に移します。担当を決めるときは、Issue の Assignees に自分を入れます。
 
+終わったもの: [#19](https://github.com/E2527/E2igmq_test/issues/19)(自動の手順)、[#20](https://github.com/E2527/E2igmq_test/issues/20)(試合タイマーと赤・青)、[#22](https://github.com/E2527/E2igmq_test/issues/22)(ゲインをフラッシュに保存。実機の確認だけ残り)
+
 | Issue | 中身 |
 |---|---|
-| [#19](https://github.com/E2527/E2igmq_test/issues/19) | 自動の動きを手順にして保存する(ルート / シーケンス) |
-| [#20](https://github.com/E2527/E2igmq_test/issues/20) | 試合タイマーと、赤・青のスタート位置の切り替え |
 | [#21](https://github.com/E2527/E2igmq_test/issues/21) | 走りの記録と再生(rosbag) |
-| [#22](https://github.com/E2527/E2igmq_test/issues/22) | 調整したゲインを STM32 のフラッシュに保存する |
-| [#23](https://github.com/E2527/E2igmq_test/issues/23) | バッテリーの電圧をロボットコンソールに出す |
+| [#23](https://github.com/E2527/E2igmq_test/issues/23) | バッテリーの電圧をロボットコンソールに出す(表示はできた。測る部品を決める) |
 | [#24](https://github.com/E2527/E2igmq_test/issues/24) | USB シリアルで STM32 を何枚もつなぐ(stm_bridge) |
-| [#25](https://github.com/E2527/E2igmq_test/issues/25) | IMU を足す(robot_localization) |
+| [#25](https://github.com/E2527/E2igmq_test/issues/25) | IMU を足す(robot_localization。合わせるしくみはできた。実機の IMU を決める) |
 | [#26](https://github.com/E2527/E2igmq_test/issues/26) | Nav2(自動操縦)を Pi で動かす |
 | [#27](https://github.com/E2527/E2igmq_test/issues/27) | スマホでロボットの状態を見る(rosbridge + Web ページ) |
 | [#28](https://github.com/E2527/E2igmq_test/issues/28) | Raspberry Pi で開発する用のイメージを作る |
