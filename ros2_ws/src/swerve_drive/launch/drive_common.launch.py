@@ -4,6 +4,8 @@
     シミュレーションの世界(sim のとき)… フィールドの地図、シミュレーション用の LiDAR、本当の位置
     Gazebo(sim と gazebo のとき)… 物理と LiDAR を Gazebo にまかせる(robot_gazebo の gazebo.launch.py)
     battery_monitor … バッテリーの電圧を見て、低くなったら知らせる
+    log_recorder … デバッグ用のログをテキストファイルに残す(log のとき。実機は robot_*.log、
+                   シミュレーションは sim_*.log。PC の ./console.sh は teleop.launch.py が pc_*.log)
     cmd_vel_mux … 手で操縦する指令(cmd_vel_teleop)と自動操縦の指令(cmd_vel_nav)をまとめて
                   /cmd_vel に出す。手で操縦する方が優先
     自分の位置を合わせる(amcl のとき)… robot_nav の localization.launch.py(AMCL。LiDAR で地図とのずれを直す)
@@ -53,6 +55,7 @@ def generate_launch_description():
         DeclareLaunchArgument('imu', default_value='false'),
         DeclareLaunchArgument('gazebo', default_value='false'),
         DeclareLaunchArgument('gazebo_gui', default_value='true'),
+        DeclareLaunchArgument('log', default_value='true'),
 
         # シミュレーションの世界(sim のとき)。AMCL を使うときは、map → odom を AMCL にまかせる
         # Gazebo のときは、LiDAR は Gazebo が出し、本当の位置は Gazebo から受け取る
@@ -78,6 +81,13 @@ def generate_launch_description():
         # バッテリーの電圧(battery)を見て、低ければ /diagnostics で知らせる(電圧が届かなければ何もしない)
         Node(package='swerve_drive', executable='battery_monitor', name='battery_monitor',
              parameters=override_params('battery_monitor'), output='screen'),
+        # デバッグ用のログを、テキストファイルに残す(Wi-Fi が切れても残るように、足回りと同じ機械で)
+        Node(package='swerve_drive', executable='log_recorder',
+             name=PythonExpression(["'log_recorder_sim' if '", sim,
+                                    "' == 'true' else 'log_recorder_robot'"]),
+             parameters=[{'name': PythonExpression(["'sim' if '", sim,
+                                                    "' == 'true' else 'robot'"])}],
+             output='screen', condition=IfCondition(LaunchConfiguration('log'))),
         # ロボットコンソールの「設定」タブで変えた設定を、この機械に保存する(足回りと同じ機械で)
         Node(package='swerve_drive', executable='config_store', name='config_store_robot',
              parameters=[{'nodes': ROBOT_NODES}], output='screen'),
@@ -102,6 +112,6 @@ def generate_launch_description():
             _include('swerve_drive', 'teleop.launch.py',
                      {'console': LaunchConfiguration('console'), 'simulator': sim,
                       'joy': LaunchConfiguration('joy'), 'rviz': 'false',
-                      'nav': 'false', 'amcl': 'false'}),
+                      'nav': 'false', 'amcl': 'false', 'log': 'false'}),   # ログは上で残す
         ]),
     ])

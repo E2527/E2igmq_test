@@ -9,7 +9,7 @@
 
 | 症状 | 原因と直し方 |
 |---|---|
-| `ros: command not found` | コンテナの中で打っている → `exit` でホストに戻る。ホストなら → `source ~/.bashrc`(それでもだめならセットアップの手順 4 をやり直す) |
+| `ros: command not found` / `zsh: ros: コマンドが見つかりませんでした` | コンテナの中で打っている → `exit` でホストに戻る。ホストなら → `source ~/.bashrc`。**zsh** なら `~/.bashrc` は読まれないので、[セットアップの手順 4](setup.md) の zsh の書き方で `~/.zshrc` に登録する(今すぐ使うだけなら `./dev.sh`) |
 | `container ros_dev is not running` | コンテナが止まっている → `ros` で入り直す(自動で起動する)か、`docker compose up -d dev` |
 | `docker: command not found`(コンテナの中で) | コンテナの中では docker は使えない → `exit` してホストで打つ |
 | `permission denied ... docker.sock` | docker グループに入っていない → `sudo usermod -aG docker $USER` のあと、ログインし直す(WSL は PowerShell で `wsl --shutdown`) |
@@ -54,4 +54,5 @@
 
 1. エラーの**全文**をコピーする(最後の数行が大事)
 2. **どこで**(ホスト / コンテナ / Pi)、**何のコマンド**を打ったかをメモする
-3. それを持って、先輩か Claude に聞く
+3. ロボットの動きがおかしいときは、**ログのファイル**も見る(`ros2_ws/logs/` の `sim_*.log`・`pc_*.log`・`robot_*.log`)。起動すると自動で残っている。おかしいと思った瞬間にロボットコンソールの「📝 ログに印」を押しておくと、あとで探しやすい([くわしく](../ros2_ws/src/swerve_drive/README.md#デバッグ用のログ))
+4. それを持って、先輩か Claude に聞く(ログのファイルをそのまま渡すと早い)

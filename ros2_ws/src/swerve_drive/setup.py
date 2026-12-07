@@ -36,6 +36,7 @@ setup(
             'cmd_vel_mux = swerve_drive.cmd_vel_mux:main',
             'battery_monitor = swerve_drive.battery_monitor:main',
             'config_store = swerve_drive.config_store:main',
+            'log_recorder = swerve_drive.log_recorder:main',
             'drive_setup = swerve_drive.drive_setup:main',
             'ascii_player = swerve_drive.ascii_player:main',
         ],

@@ -99,12 +99,18 @@ class SimulatorNode(rc.ConsoleNode):
         self.battery_pub.publish(msg)
 
     def publish_faults(self, faults):
-        """わざと故障させる設定を出す."""
-        self.faults_pub.publish(String(data=sf.dump_faults(faults)))
+        """わざと故障させる設定を出す(変わったらログにも残す)."""
+        text = sf.dump_faults(faults)
+        if text != getattr(self, 'last_faults_text', None):
+            self.last_faults_text = text
+            self.get_logger().info(f'シミュレーション: 故障の設定 {text}')
+        self.faults_pub.publish(String(data=text))
 
     def publish_obstacles(self, circles):
-        """障害物の一覧(円 [x, y, 半径])を出す."""
-        self.obstacles_pub.publish(String(data=json.dumps([list(c) for c in circles])))
+        """障害物の一覧(円 [x, y, 半径])を出す(ログにも残す)."""
+        text = json.dumps([list(c) for c in circles])
+        self.get_logger().info(f'シミュレーション: 障害物 {len(circles)} 個 {text}')
+        self.obstacles_pub.publish(String(data=text))
 
 
 class SimulatorWindow(rc.ConsoleWindow):
@@ -378,6 +384,8 @@ class SimulatorWindow(rc.ConsoleWindow):
         self.route_group.stop()             # 自動の手順と一緒には走らせない
         self.checker.start(cases)
         self.check_label.setText(f'{len(cases)} ケースを始めます')
+        self.node.get_logger().info('動作チェック: ' + ', '.join(str(c.number) for c in cases)
+                                    + ' を始めます')
 
     def stop_check(self):
         """動作チェックを途中で止める."""
@@ -461,6 +469,9 @@ class SimulatorWindow(rc.ConsoleWindow):
             item.setToolTip(text)
             self.check_table.setItem(row, col, item)
         self.check_table.scrollToBottom()
+        log = self.node.get_logger()
+        (log.warn if result.result == nc.FAIL else log.info)(
+            '動作チェックの結果: ' + ' | '.join(result.row()))
 
     def finish_check(self, text):
         """動作チェックが終わったら、画面の故障・障害物の設定に戻す."""
@@ -474,6 +485,7 @@ class SimulatorWindow(rc.ConsoleWindow):
             snap = self.node.state.snapshot(time.monotonic(), with_history=False)
             saved = save_check_report(nc.report_text(self.checker.results, snap.drive))
         self.check_label.setText(text + (f'\n結果を保存しました: {saved}' if saved else ''))
+        self.node.get_logger().info(f'動作チェック: {text}')
         self.show_check_progress(time.monotonic())
 
     # ---- 表示 ----
