@@ -118,6 +118,14 @@ def yaw_of(orientation):
     return 2.0 * math.atan2(orientation.z, orientation.w)
 
 
+def pose_text(pose):
+    """位置 (x, y, 向き rad) をログ用の短い文にする(例: (1.20, -0.50, 90°))."""
+    if pose is None:
+        return '(不明)'
+    x, y, yaw = pose[0], pose[1], pose[2] if len(pose) > 2 else 0.0
+    return f'({x:.2f}, {y:.2f}, {math.degrees(yaw):.0f}°)'
+
+
 class ConsoleNode(Node):
     """ROS とのやり取り。受け取ったものは ConsoleState に入れる."""
 
@@ -185,6 +193,9 @@ class ConsoleNode(Node):
         self.create_subscription(String, 'cmd_vel_mux/active',
                                  lambda msg: self.state.on_mux(msg.data, time.monotonic()), 10)
         self.initial_pub = self.create_publisher(PoseWithCovarianceStamped, 'initialpose', 10)
+        # 「📝 ログに印」: log_recorder がログのファイルに目印の行を書く
+        self.mark_pub = self.create_publisher(String, '/log_mark', 10)
+        self.mark_count = 0
         self.create_subscription(PoseWithCovarianceStamped, 'amcl_pose', self.on_amcl, MAP_QOS)
         # ノードの設定(「設定」タブ): ROS のパラメーターを読み書きし、config_store に保存を頼む
         self.setting_clients = {}
@@ -436,8 +447,16 @@ class ConsoleNode(Node):
         msg.pose.orientation.z, msg.pose.orientation.w = quaternion_z_w(yaw)
         return msg
 
+    def publish_mark(self):
+        """ログのファイルに目印(印 1、印 2 …)を付ける。付けた印の名前を返す."""
+        self.mark_count += 1
+        text = f'印 {self.mark_count}'
+        self.mark_pub.publish(String(data=text))
+        return text
+
     def publish_initial_pose(self, x, y, yaw):
         """AMCL に「ロボットは今ここにいる」と知らせる(コンソールの「位置を合わせる」)."""
+        self.get_logger().info(f'AMCL に位置を教えました: {pose_text((x, y, yaw))}')
         msg = PoseWithCovarianceStamped()
         stamped = self.pose_stamped(x, y, yaw)
         msg.header, msg.pose.pose = stamped.header, stamped.pose
@@ -517,6 +536,9 @@ class ConsoleNode(Node):
                 self.state.set_nav(cs.NAV_FAILED, problem)
             return False
         self.state.set_nav(cs.NAV_SENDING, cs.TURN_TEXT.get(turn, ''), goal=list(points))
+        self.get_logger().info(
+            f'自動操縦: {len(points)} 点を送ります({"止まって通る" if stop_each else "通り過ぎる"})'
+            f'、今 {pose_text(snap.map_pose)} → ' + ' → '.join(pose_text(p) for p in points))
         stages = cs.goal_stages(turn, points, snap.map_pose[2], stop_each)
         # どの点に向かっているかの名前を付ける(行けなかったときに「2 番目の経由地点」と知らせる)
         names = [self.point_name(i, len(points)) for i in range(len(points) - 1)]
@@ -609,6 +631,9 @@ class ConsoleNode(Node):
                 if cs.false_success(here, stage[1], self.stage_retries):
                     # 前の点に着いたのを、新しい点の結果として返された。同じ点をもう一度送る
                     self.stage_retries += 1
+                    self.get_logger().warn(
+                        f'自動操縦: {name}({pose_text(stage[1])})に着く前に「着いた」と返ってきた'
+                        f'(今 {pose_text(here)})。送り直します({self.stage_retries} 回目)')
                     self.state.set_nav(cs.NAV_SENDING,
                                        f'{name}に着く前に「着いた」と返ってきたので、送り直します')
                     self.send_stage(stage, self.next_stages)
@@ -645,15 +670,19 @@ class ConsoleNode(Node):
 
     def finish(self, status, response, name='ゴール', note=''):
         """自動操縦が終わった(着いた / やめた / 行けなかった)."""
+        here = pose_text(self.state.snapshot(time.monotonic(), with_history=False).map_pose)
         if status == GoalStatus.STATUS_SUCCEEDED:
             self.state.set_nav(cs.NAV_SUCCEEDED, note)
+            self.get_logger().info(f'自動操縦: 着きました(今 {here}){" " + note if note else ""}')
         elif status == GoalStatus.STATUS_CANCELED:
             self.state.set_nav(cs.NAV_CANCELED)
+            self.get_logger().info(f'自動操縦: やめました(今 {here})')
         else:
             result = response.result if response is not None else None
             code = getattr(result, 'error_code', 0)
             reason = cs.nav_error_text(code, getattr(result, 'error_msg', ''))
             self.state.set_nav(cs.NAV_FAILED, f'{name}に行けませんでした: {reason}')
+            self.get_logger().warn(f'自動操縦: {name}に行けませんでした(今 {here}): {reason}')
 
     def cancel_goal(self):
         """自動操縦をやめる(走っていなければ何もしない)."""
@@ -663,11 +692,13 @@ class ConsoleNode(Node):
             self.current_stage = None
         if handle is None:
             if self.state.snapshot(time.monotonic(), with_history=False).navigating:
+                self.get_logger().info('自動操縦: やめました(返事を待っている途中のゴールを捨てた)')
                 self.dropped_serial = self.goal_serial  # 返事を待っている途中のゴールは捨てる
                 self.goal_serial += 1
                 self.state.set_nav(cs.NAV_CANCELED)
             return
         self.state.set_nav(cs.NAV_CANCELING)
+        self.get_logger().info('自動操縦: やめるように頼みました')
         handle.cancel_goal_async()
 
 
@@ -761,6 +792,12 @@ class ConsoleWindow(QMainWindow):
         self.match_bar.startPoseRequested.connect(self.go_to_start)
         bar.addWidget(self.match_bar)
         bar.addSeparator()
+        mark = QAction('📝 ログに印', self)
+        mark.setToolTip('おかしな動きを見たら押す。ログのファイル(ros2_ws/logs/)に「印 1」などの'
+                        '目立つ行が入るので、あとでその前後を探せる')
+        mark.triggered.connect(self.add_log_mark)
+        bar.addAction(mark)
+        bar.addSeparator()
         clear = QAction('軌跡を消す', self)
         clear.triggered.connect(self.node.state.clear_trail)
         bar.addAction(clear)
@@ -775,6 +812,12 @@ class ConsoleWindow(QMainWindow):
         self.extra_toolbar(bar)
         for button in bar.findChildren(QToolButton):
             button.setFocusPolicy(Qt.NoFocus)
+
+    def add_log_mark(self):
+        """ログに目印を付けて、下に知らせる."""
+        text = self.node.publish_mark()
+        self.statusBar().showMessage(f'ログに「{text}」を付けました(ros2_ws/logs/ のファイルで探せます)',
+                                     5000)
 
     def extra_toolbar(self, bar):
         """シミュレーターなどが、道具バーに足すところ."""

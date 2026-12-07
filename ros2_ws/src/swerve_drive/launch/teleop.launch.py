@@ -6,6 +6,8 @@ PC 側: ロボットコンソール(操縦・速さ・状態・停止)と、ゲ�
     ros2 launch swerve_drive teleop.launch.py rviz:=true   # rviz2 も開く
     ros2 launch swerve_drive teleop.launch.py nav:=true field:=example   # 自動操縦(Nav2)も PC で動かす
 
+    log       … true(./console.sh のとき): デバッグ用のログを ros2_ws/logs/pc_*.log に残す
+                (シミュレーターのときは、drive_common.launch.py が sim_*.log に残す)
     simulator … true: ロボットコンソールの代わりに、シミュレーター(シミュレーションを操る機能つき)を開く。
                 swerve.launch.py / omni.launch.py が sim:=true のときに使う
 
@@ -45,6 +47,7 @@ def generate_launch_description():
         DeclareLaunchArgument('nav', default_value='false'),
         DeclareLaunchArgument('amcl', default_value='false'),
         DeclareLaunchArgument('field', default_value='example'),
+        DeclareLaunchArgument('log', default_value='true'),
 
         # ロボットコンソール(WASD の操縦、速さ、軌跡、状態、停止ボタン)。実機用
         Node(package='swerve_drive', executable='robot_console', name='robot_console',
@@ -56,6 +59,15 @@ def generate_launch_description():
              condition=IfCondition(PythonExpression([
                  "'", LaunchConfiguration('console'), "' == 'true' and '",
                  LaunchConfiguration('simulator'), "' == 'true'"]))),
+
+        # デバッグ用のログ(PC 側。ロボット側の robot_*.log と同じことも書かれるが、Wi-Fi が切れたときに
+        # どちらかに残っていれば調べられる)
+        Node(package='swerve_drive', executable='log_recorder', name='log_recorder_pc',
+             parameters=[{'name': 'pc'}], output='screen',
+             condition=IfCondition(PythonExpression([
+                 "'", LaunchConfiguration('log'), "' == 'true' and '",
+                 LaunchConfiguration('console'), "' == 'true' and '",
+                 LaunchConfiguration('simulator'), "' != 'true'"]))),
 
         # ゲームパッド → /joy → cmd_vel_teleop(LB を押している間だけ。config/joy.yaml)
         Node(package='joy', executable='joy_node', name='joy_node',

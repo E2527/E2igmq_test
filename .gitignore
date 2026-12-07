@@ -19,3 +19,6 @@ ros2_ws/robot_config/*.yaml
 ros2_ws/robot_config/firmware_sim/
 # 動作チェックの結果(シミュレーターの「動作チェック」)
 ros2_ws/check_results/
+# デバッグ用のログ(log_recorder。ros2_ws/logs/README.md だけは入れる)
+ros2_ws/logs/*
+!ros2_ws/logs/README.md

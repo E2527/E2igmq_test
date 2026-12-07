@@ -80,6 +80,7 @@ git pull origin main      # 最新にする
 | コンテナ(開発環境)の中に入る | `ros` |
 | STM32 に書き込む | `ros make -C /root/firmware/motor_node_f303k8 APP=swerve NODE_ID=1 flash` |
 | テストを全部動かす | `docker compose run --rm build` |
+| デバッグ用のログを見る(起動すると自動で残る) | `ros2_ws/logs/` の `sim_*.log` / `pc_*.log` / `robot_*.log`。おかしな動きを見たら、コンソールの「📝 ログに印」 |
 
 `ros` は `./dev.sh` の短い名前です(セットアップで登録します)。**コンテナの中**(表示が `root@...#`)では、`ros` を付けずに `ros2 ...` や `make ...` を打ちます。
 
@@ -96,6 +97,7 @@ e2igmq_test/
 ├── console.sh             … 実機を操縦する(ロボットコンソール)
 ├── compose.yaml           … Docker のコンテナの設定(PC 用の dev、Pi 用の drive など)
 ├── docker/                … Docker のイメージの作り方(PC 用 / Pi 用)
+├── ros2_ws/logs/          … デバッグ用のログ(起動すると自動でたまる。git には入れない)
 ├── ros2_ws/src/           … ROS 2 のパッケージ(Python)
 │   ├── swerve_drive/      …   スワーブの足回り + ロボットコンソール + 設定画面
 │   ├── omni_drive/        …   オムニホイールの足回り(スワーブの保険)

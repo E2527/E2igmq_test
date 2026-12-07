@@ -9,6 +9,9 @@
 x-ros-network: &ros-network
   ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
   ROS_STATIC_PEERS: ${ROS_STATIC_PEERS:-}
+  # コンテナの中の時計の表示を日本時間にする(ログ・動作チェックの結果のファイル名の時刻)。
+  # tzdata が入っていなくても使える書き方。ほかの時間帯にするときは .env に CONTAINER_TZ=UTC0 など
+  TZ: ${CONTAINER_TZ:-JST-9}
 
 services:
   # 開発用コンテナ。ros2_ws をマウントしてコンテナ内で colcon build する
@@ -86,9 +89,11 @@ services:
       <<: *ros-network
       STM_INTERFACE: ${STM_INTERFACE:-}         # 空なら bridge.yaml の can_interface(can0)
       ROBOT_CONFIG_DIR: /home/ubuntu/robot_config   # ロボットコンソールの「設定」タブで保存した設定
+      ROBOT_LOG_DIR: /home/ubuntu/logs              # デバッグ用のログ(log_recorder。robot_*.log)
     volumes:
       - /dev:/dev
       - ./ros2_ws/robot_config:/home/ubuntu/robot_config   # イメージを作り直さずに設定を変える
+      - ./ros2_ws/logs:/home/ubuntu/logs            # ログを Pi の ros2_ws/logs/ に残す(コンテナを消しても残る)
     device_cgroup_rules:
       - "c 166:* rmw"                           # /dev/ttyACM*
       - "c 188:* rmw"                           # /dev/ttyUSB*
