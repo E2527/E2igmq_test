@@ -2,6 +2,73 @@
 
 ロボットに載せる Raspberry Pi(Pi 5 / Pi 400)で、足回りを動かす手順です。
 
+## 早見表(まずはここだけ見れば動かせる)
+
+くわしい説明はこの下の 1〜4 にあります。
+
+### 最初の 1 回だけ
+
+```bash
+git clone https://github.com/E2527/E2igmq_test.git ~/e2igmq_test
+cd ~/e2igmq_test
+echo "ROS_DOMAIN_ID=42" > .env        # PC の .env と同じ番号にする
+#   オムニホイールなら: echo "DRIVE=omni" >> .env
+./docker/pi/pull-image.sh             # イメージを取ってくる
+```
+
+- CAN でつなぐなら、[CAN を使うとき](#can-を使うときpi-の設定) の設定も 1 回だけします。
+- ルーターがない場所で使うなら、[ルーターなしでつなぐ](#ルーターなしでつなぐ) で Pi を Wi-Fi の親機にします(イメージを取ってきてから。親機の間はインターネットにつながらないため)。
+
+### ふだん
+
+```bash
+cd ~/e2igmq_test
+docker compose --profile robot up -d drive                                    # 起動(CAN)
+STM_INTERFACE=serial:/dev/ttyACM0 docker compose --profile robot up -d drive  # 起動(USB シリアル)
+docker compose --profile robot logs -f drive     # 様子を見る(Ctrl + C で抜ける)
+docker compose --profile robot restart drive     # 起動し直す
+docker compose --profile robot stop drive        # 止める
+```
+
+- 一度起動すれば、Pi の電源を入れ直しても自動で起動します。
+- PC からは `./console.sh` で操縦します。
+
+### コードが新しくなったとき
+
+`main` に変更が入ると、15〜30 分ほどで GitHub が新しいイメージを作ります(Actions の「Pi image」が緑になれば完成)。そのあと Pi で:
+
+```bash
+cd ~/e2igmq_test
+git pull
+./docker/pi/pull-image.sh
+docker compose --profile robot up -d drive    # 新しいイメージで起動し直す
+```
+
+- 古い版に戻すときは `./docker/pi/pull-image.sh jazzy-<コミットID>`(40 文字の長いほう)。
+- PC だけ新しくして Pi が古いままだと、ロボットが動かないことがあります。両方そろえます。
+
+### 設定を変えるとき(イメージの作り直しはいらない)
+
+PC のロボットコンソールの「設定」タブで、値を変えて「送る」→「保存」→ Pi で `docker compose --profile robot restart drive`。保存した設定は Pi の `~/e2igmq_test/ros2_ws/robot_config/` に残ります。
+
+### ログを見るとき
+
+```bash
+ls ~/e2igmq_test/ros2_ws/logs/                                   # robot_日時.log が並ぶ
+tail -f ~/e2igmq_test/ros2_ws/logs/robot_*.log                    # 今の記録を流して見る
+grep -n "ERROR\|WARN" ~/e2igmq_test/ros2_ws/logs/robot_*.log     # 問題だけ探す
+```
+
+くわしくは [ログの README](../ros2_ws/logs/README.md)。
+
+### うまくいかないとき
+
+| 症状 | 確認すること |
+|---|---|
+| `pull-image.sh` で `denied` | イメージが非公開。[方法 0](#方法-0github-が作ったものを取ってくるいちばん簡単) の手順で Public にする(最初の 1 回だけ) |
+| PC のコンソールに Pi が見えない | PC と Pi の `.env` の `ROS_DOMAIN_ID` が同じか。同じなら両方の `.env` に `ROS_STATIC_PEERS=相手のIP` |
+| ロボットが動かない | `logs -f drive` にエラーが出ていないか。PC と Pi のイメージが両方新しいか |
+
 ## しくみ
 
 - Pi では、PC とは別の**軽いイメージ**(`docker/Dockerfile.pi` の `runtime`)を使います。rviz2 などの画面やコンパイラは入っていません。
