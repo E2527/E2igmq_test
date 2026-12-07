@@ -2,6 +2,73 @@
 
 ロボットに載せる Raspberry Pi(Pi 5 / Pi 400)で、足回りを動かす手順です。
 
+## 早見表(まずはここだけ見れば動かせる)
+
+くわしい説明はこの下の 1〜4 にあります。
+
+### 最初の 1 回だけ
+
+```bash
+git clone https://github.com/E2527/E2igmq_test.git ~/e2igmq_test
+cd ~/e2igmq_test
+echo "ROS_DOMAIN_ID=42" > .env        # PC の .env と同じ番号にする
+#   オムニホイールなら: echo "DRIVE=omni" >> .env
+./docker/pi/pull-image.sh             # イメージを取ってくる
+```
+
+- CAN でつなぐなら、[CAN を使うとき](#can-を使うときpi-の設定) の設定も 1 回だけします。
+- ルーターがない場所で使うなら、[ルーターなしでつなぐ](#ルーターなしでつなぐ) で Pi を Wi-Fi の親機にします(イメージを取ってきてから。親機の間はインターネットにつながらないため)。
+
+### ふだん
+
+```bash
+cd ~/e2igmq_test
+docker compose --profile robot up -d drive                                    # 起動(CAN)
+STM_INTERFACE=serial:/dev/ttyACM0 docker compose --profile robot up -d drive  # 起動(USB シリアル)
+docker compose --profile robot logs -f drive     # 様子を見る(Ctrl + C で抜ける)
+docker compose --profile robot restart drive     # 起動し直す
+docker compose --profile robot stop drive        # 止める
+```
+
+- 一度起動すれば、Pi の電源を入れ直しても自動で起動します。
+- PC からは `./console.sh` で操縦します。
+
+### コードが新しくなったとき
+
+`main` に変更が入ると、15〜30 分ほどで GitHub が新しいイメージを作ります(Actions の「Pi image」が緑になれば完成)。そのあと Pi で:
+
+```bash
+cd ~/e2igmq_test
+git pull
+./docker/pi/pull-image.sh
+docker compose --profile robot up -d drive    # 新しいイメージで起動し直す
+```
+
+- 古い版に戻すときは `./docker/pi/pull-image.sh jazzy-<コミットID>`(40 文字の長いほう)。
+- PC だけ新しくして Pi が古いままだと、ロボットが動かないことがあります。両方そろえます。
+
+### 設定を変えるとき(イメージの作り直しはいらない)
+
+PC のロボットコンソールの「設定」タブで、値を変えて「送る」→「保存」→ Pi で `docker compose --profile robot restart drive`。保存した設定は Pi の `~/e2igmq_test/ros2_ws/robot_config/` に残ります。
+
+### ログを見るとき
+
+```bash
+ls ~/e2igmq_test/ros2_ws/logs/                                   # robot_日時.log が並ぶ
+tail -f ~/e2igmq_test/ros2_ws/logs/robot_*.log                    # 今の記録を流して見る
+grep -n "ERROR\|WARN" ~/e2igmq_test/ros2_ws/logs/robot_*.log     # 問題だけ探す
+```
+
+くわしくは [ログの README](../ros2_ws/logs/README.md)。
+
+### うまくいかないとき
+
+| 症状 | 確認すること |
+|---|---|
+| `pull-image.sh` で `denied` | イメージが非公開。[方法 0](#方法-0github-が作ったものを取ってくるいちばん簡単) の手順で Public にする(最初の 1 回だけ) |
+| PC のコンソールに Pi が見えない | PC と Pi の `.env` の `ROS_DOMAIN_ID` が同じか。同じなら両方の `.env` に `ROS_STATIC_PEERS=相手のIP` |
+| ロボットが動かない | `logs -f drive` にエラーが出ていないか。PC と Pi のイメージが両方新しいか |
+
 ## しくみ
 
 - Pi では、PC とは別の**軽いイメージ**(`docker/Dockerfile.pi` の `runtime`)を使います。rviz2 などの画面やコンパイラは入っていません。
@@ -10,9 +77,27 @@
 
 ## 1. Pi 用のイメージを作る
 
-### 方法 1:PC で作って Pi に送る(おすすめ)
+### 方法 0:GitHub が作ったものを取ってくる(いちばん簡単)
 
-Pi でビルドすると時間がかかるので、PC で作ります。
+`main` に `ros2_ws/src` などの変更が入ると、GitHub Actions(`.github/workflows/pi-image.yml`)が Pi 用のイメージを自動で作って、`ghcr.io/e2527/e2igmq_test/ros2:jazzy` に置きます。Pi はそれを取ってくるだけです(15〜30 分ほどで出来上がります。Actions の「Pi image」が緑になれば完成)。
+
+Pi で(インターネットにつながっている状態で):
+
+```bash
+cd ~/e2igmq_test
+git pull                        # compose.yaml などを新しくする
+./docker/pi/pull-image.sh       # 最新のイメージを取ってくる
+docker compose --profile robot up -d drive   # 新しいイメージで起動し直す
+```
+
+- 手動で作り直したいときは、GitHub の Actions →「Pi image」→「Run workflow」。
+- 古い版に戻したいときは `./docker/pi/pull-image.sh jazzy-<コミットID>`(コミット ID は 40 文字の長いほう)。
+- `denied` と出て取ってこられないときは、イメージの公開設定が「非公開」になっています。リポジトリの管理者が GitHub のリポジトリ画面右の「Packages」→ `ros2` →「Package settings」→「Change visibility」で「Public」にします(最初の 1 回だけ)。
+- 大会会場などでインターネットが使えないときに備えて、前もって取ってきておきます。
+
+### 方法 1:PC で作って Pi に送る
+
+インターネットがないとき、または `main` に入れる前の変更を試したいときに使います。Pi でビルドすると時間がかかるので、PC で作ります。
 
 ```bash
 # 最初の 1 回だけ:PC で arm64 のプログラムを動かせるようにする
@@ -50,6 +135,7 @@ echo "ROS_DOMAIN_ID=42" > ~/e2igmq_test/.env
 - `.env` は git に入りません(`.gitignore`)。PC ごとに作ります。
 - Wi-Fi でつながらないときは `ROS_STATIC_PEERS=相手のIP` も書きます(詳しくは [swerve_drive の README](../ros2_ws/src/swerve_drive/README.md#wi-fi-でつながらないとき))。
 - オムニホイールにするときは `DRIVE=omni` も書きます(書かなければスワーブ)。
+- Wi-Fi のルーターがない場所(大会会場など)では、Pi を Wi-Fi の親機にします([ルーターなしでつなぐ](#ルーターなしでつなぐ))。
 
 PC 側は、`.env` を作ったあとに `docker compose up -d dev` でコンテナを作り直します。
 
@@ -78,6 +164,44 @@ PC で:
 ```
 
 詳しくは [swerve_drive の README の「実機を PC から Wi-Fi で操縦する」](../ros2_ws/src/swerve_drive/README.md#2-実機を-pc-から-wi-fi-で操縦する) を見てください。
+
+## ルーターなしでつなぐ
+
+ROS 2 の通信は、PC と Pi が**同じネットワークにいれば**つながります。ルーターがなくても、Pi か PC のどちらかが Wi-Fi の親機(アクセスポイント)になれば大丈夫です。
+
+### 方法 1:Pi を親機にする(おすすめ)
+
+ロボットに載っている Pi が Wi-Fi を出して、PC がそこにつなぎます。ロボットとセットで持ち運べるので、大会会場でも同じ形で使えます。
+
+Pi で(Raspberry Pi OS Bookworm。最初の 1 回だけ):
+
+```bash
+sudo raspi-config     # Localisation Options → WLAN Country → JP(5 GHz を使うのに必要)
+sudo nmcli device wifi hotspot ifname wlan0 ssid robot-ap password "8文字以上のパスワード" band a
+sudo nmcli connection modify Hotspot connection.autoconnect yes   # 再起動しても親機になる
+```
+
+- PC は Wi-Fi の一覧から `robot-ap` を選んでつなぐだけです。
+- Pi の IP アドレスはふつう `10.42.0.1` になります(`ip -4 addr show wlan0` で確認)。
+- `band a` は 5 GHz、`band bg` は 2.4 GHz です。5 GHz のほうが混みにくいです。
+- 親機をやめて家の Wi-Fi に戻すときは `sudo nmcli connection down Hotspot`(ずっと使わないなら `sudo nmcli connection modify Hotspot connection.autoconnect no` も)。
+
+### 方法 2:PC を親機にする
+
+Fedora なら、設定 → Wi-Fi → 右上のメニュー →「Wi-Fi アクセスポイントをオンにする」。Pi がその Wi-Fi に自動でつながるように、前もって設定しておく必要があります。PC を閉じたり、スリープしたりすると切れます。
+
+### 方法 3:LAN ケーブルで直接つなぐ
+
+設定や動作確認のときには一番確実です(走らせるときはケーブルがじゃまなので、方法 1 にします)。
+
+### 注意すること
+
+- **Pi を親機にしている間、Pi はインターネットにつながりません**。新しいイメージ(`./docker/pi/pull-image.sh`)や `git pull` は、親機にする前か、LAN ケーブルでネットにつないで済ませておきます。
+- **見つからないとき**:親機によっては、相手を自動で探す通信(マルチキャスト)が届かないことがあります。両方の `.env` に相手の IP アドレスを書きます。
+  - PC の `.env`:`ROS_STATIC_PEERS=10.42.0.1`(Pi の IP)
+  - Pi の `.env`:`ROS_STATIC_PEERS=PC の IP`(PC で `ip -4 addr` を実行し、`10.42.0.` で始まるもの)
+- **Fedora のファイアウォール**:新しい Wi-Fi につなぐと、別のファイアウォールの設定(ゾーン)が使われて、ROS 2 の通信が止められることがあります。見えないときは [swerve_drive の README の「Wi-Fi でつながらないとき」](../ros2_ws/src/swerve_drive/README.md#wi-fi-でつながらないとき)を見てください。
+- **大会のルール**:大会によっては、使ってよい Wi-Fi の周波数やチャンネルが決まっています。ルールを確認してください。
 
 ## CAN を使うとき(Pi の設定)
 

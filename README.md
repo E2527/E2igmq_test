@@ -124,7 +124,7 @@ e2igmq_test/
 | [docs/glossary.md](docs/glossary.md) | 用語集(ROS 2、Docker、STM32、制御の言葉) |
 | [docs/setup.md](docs/setup.md) | 開発環境のセットアップ(Windows + WSL / Linux)、Docker の使い方 |
 | [docs/development.md](docs/development.md) | 開発の進め方(ブランチ、PR、テスト、新しい機能の足し方) |
-| [docs/raspberry_pi.md](docs/raspberry_pi.md) | Raspberry Pi で動かす(イメージの作り方、送り方、Wi-Fi での操縦) |
+| [docs/raspberry_pi.md](docs/raspberry_pi.md) | Raspberry Pi で動かす(イメージの取ってき方・作り方、Wi-Fi での操縦、ルーターなしでつなぐ) |
 | [docs/remote.md](docs/remote.md) | スマホから PC につないで作業する(Tailscale + SSH。Windows + WSL) |
 | [docs/stm_bridge.md](docs/stm_bridge.md) | ROS 2 と STM32 の通信(CAN / USB シリアル、通信の決まり) |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | 困ったとき(よくあるエラーと直し方) |
@@ -148,7 +148,7 @@ e2igmq_test/
 | スワーブ・オムニの足回り(Pi 側の計算) | ✅ シミュレーションで確認済み |
 | スワーブのファームウェア(`APP=swerve`)を実機のモーターで | ⬜ まだ |
 | ゲインの調整(「調整」タブ)と STM32 のフラッシュへの保存(#22) | 🔶 できた。シミュレーション(`./sim.sh fw`)で確認済み、実機の STM32 での確認はまだ |
-| Raspberry Pi で動かす、Wi-Fi での操縦 | ⬜ まだ |
+| Raspberry Pi で動かす、Wi-Fi での操縦 | ⬜ まだ。イメージは GitHub が自動で作る。始めるときは [docs/raspberry_pi.md の早見表](docs/raspberry_pi.md#早見表まずはここだけ見れば動かせる) |
 | CAN での通信 | ⬜ まだ(先に [クロックの注意](firmware/motor_node_f303k8/README.md#can-を実機で使う前にクロックの精度) を読む) |
 | フィールドの地図(`field_map`) | ✅ 作れる。画面で編集・図をなぞれる・赤青のスタート位置(フィールドの形はまだ例) |
 | 自動操縦(Nav2) | 🔶 シミュレーションの動作チェック(16 ケース)は合格(`./sim.sh check`)。実機・Pi はまだ |
