@@ -10,9 +10,27 @@
 
 ## 1. Pi 用のイメージを作る
 
-### 方法 1:PC で作って Pi に送る(おすすめ)
+### 方法 0:GitHub が作ったものを取ってくる(いちばん簡単)
 
-Pi でビルドすると時間がかかるので、PC で作ります。
+`main` に `ros2_ws/src` などの変更が入ると、GitHub Actions(`.github/workflows/pi-image.yml`)が Pi 用のイメージを自動で作って、`ghcr.io/e2527/e2igmq_test/ros2:jazzy` に置きます。Pi はそれを取ってくるだけです(15〜30 分ほどで出来上がります。Actions の「Pi image」が緑になれば完成)。
+
+Pi で(インターネットにつながっている状態で):
+
+```bash
+cd ~/e2igmq_test
+git pull                        # compose.yaml などを新しくする
+./docker/pi/pull-image.sh       # 最新のイメージを取ってくる
+docker compose --profile robot up -d drive   # 新しいイメージで起動し直す
+```
+
+- 手動で作り直したいときは、GitHub の Actions →「Pi image」→「Run workflow」。
+- 古い版に戻したいときは `./docker/pi/pull-image.sh jazzy-<コミットID>`(コミット ID は 40 文字の長いほう)。
+- `denied` と出て取ってこられないときは、イメージの公開設定が「非公開」になっています。リポジトリの管理者が GitHub のリポジトリ画面右の「Packages」→ `ros2` →「Package settings」→「Change visibility」で「Public」にします(最初の 1 回だけ)。
+- 大会会場などでインターネットが使えないときに備えて、前もって取ってきておきます。
+
+### 方法 1:PC で作って Pi に送る
+
+インターネットがないとき、または `main` に入れる前の変更を試したいときに使います。Pi でビルドすると時間がかかるので、PC で作ります。
 
 ```bash
 # 最初の 1 回だけ:PC で arm64 のプログラムを動かせるようにする
