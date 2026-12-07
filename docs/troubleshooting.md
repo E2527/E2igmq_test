@@ -9,7 +9,7 @@
 
 | 症状 | 原因と直し方 |
 |---|---|
-| `ros: command not found` | コンテナの中で打っている → `exit` でホストに戻る。ホストなら → `source ~/.bashrc`(それでもだめならセットアップの手順 4 をやり直す) |
+| `ros: command not found` / `zsh: ros: コマンドが見つかりませんでした` | コンテナの中で打っている → `exit` でホストに戻る。ホストなら → `source ~/.bashrc`。**zsh** なら `~/.bashrc` は読まれないので、[セットアップの手順 4](setup.md) の zsh の書き方で `~/.zshrc` に登録する(今すぐ使うだけなら `./dev.sh`) |
 | `container ros_dev is not running` | コンテナが止まっている → `ros` で入り直す(自動で起動する)か、`docker compose up -d dev` |
 | `docker: command not found`(コンテナの中で) | コンテナの中では docker は使えない → `exit` してホストで打つ |
 | `permission denied ... docker.sock` | docker グループに入っていない → `sudo usermod -aG docker $USER` のあと、ログインし直す(WSL は PowerShell で `wsl --shutdown`) |

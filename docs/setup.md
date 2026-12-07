@@ -81,6 +81,14 @@ echo 'alias sim="$HOME/e2igmq_test/sim.sh"' >> ~/.bashrc
 source ~/.bashrc
 ```
 
+**zsh を使っているとき**(プロンプトが `%` で終わる、`echo $SHELL` が `/bin/zsh`、Fedora で zsh に変えた人など)は、`~/.bashrc` は読まれないので、`~/.zshrc` に書きます。書かないと `zsh: ros: コマンドが見つかりませんでした` になります。
+
+```bash
+echo 'alias ros="$HOME/e2igmq_test/dev.sh"' >> ~/.zshrc
+echo 'alias sim="$HOME/e2igmq_test/sim.sh"' >> ~/.zshrc
+source ~/.zshrc
+```
+
 GitHub のユーザー名とパスワードを聞かれたら、パスワードの代わりに**トークン**(GitHub の Settings → Developer settings → Personal access tokens で作る)を入れます。
 
 ### 動作確認
