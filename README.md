@@ -147,6 +147,7 @@ e2igmq_test/
 | STM32 への書き込み、USB シリアルでの通信 | ✅ 実機で確認済み |
 | スワーブ・オムニの足回り(Pi 側の計算) | ✅ シミュレーションで確認済み |
 | スワーブのファームウェア(`APP=swerve`)を実機のモーターで | ⬜ まだ |
+| 3 輪スワーブ(凸の車体)の寸法とギア比 | 🔶 CAD から設定済み(`swerve.yaml`、`app_config.h`)。モーターの減速比・エンコーダ(`APP_COUNTS_PER_REV`、`APP_SWERVE_MAX_MOTOR_SPEED`)はまだ仮の値 |
 | ゲインの調整(「調整」タブ)と STM32 のフラッシュへの保存(#22) | 🔶 できた。シミュレーション(`./sim.sh fw`)で確認済み、実機の STM32 での確認はまだ |
 | Raspberry Pi で動かす、Wi-Fi での操縦 | ⬜ まだ。イメージは GitHub が自動で作る。始めるときは [docs/raspberry_pi.md の早見表](docs/raspberry_pi.md#早見表まずはここだけ見れば動かせる) |
 | CAN での通信 | ⬜ まだ(先に [クロックの注意](firmware/motor_node_f303k8/README.md#can-を実機で使う前にクロックの精度) を読む) |
