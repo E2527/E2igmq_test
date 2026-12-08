@@ -1,7 +1,7 @@
 # Nav2(自動操縦)の設定。ロボットに合わせて書き換える(単位は m、rad、秒)
 #
 # まず直すところ(★):
-#   robot_radius       … ロボットの半径(真上から見て、中心からいちばん遠い角まで)。3 か所ある
+#   robot_radius       … ロボットの半径(真上から見て、中心からいちばん遠い角まで)。2 か所ある
 #   inflation_radius   … 壁からこれだけ離れた道を好む(robot_radius より十分大きく)。2 か所
 #   vx_max / vy_max / wz_max … 自動操縦の速さの上限(足回りが出せる速さ以下に)
 #
@@ -284,7 +284,7 @@ local_costmap:
       width: 5
       height: 5
       resolution: 0.05
-      robot_radius: 0.35            # ★
+      robot_radius: 0.27            # ★(3 輪の凸の車体: 半径 0.251 m + 余裕)
       plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
@@ -320,7 +320,7 @@ global_costmap:
       publish_frequency: 1.0
       global_frame: map
       robot_base_frame: base_link
-      robot_radius: 0.35            # ★
+      robot_radius: 0.27            # ★(3 輪の凸の車体: 半径 0.251 m + 余裕)
       resolution: 0.05
       track_unknown_space: false
       plugins: ["static_layer", "obstacle_layer", "inflation_layer"]

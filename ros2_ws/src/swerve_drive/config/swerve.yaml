@@ -1,26 +1,32 @@
 # スワーブの足回りの設定。ロボットに合わせて書き換える(単位は m、rad、rad/s)
 #
-#   上から見た図(x が前、y が左):
+#   上から見た図(x が前、y が左)。今は 3 輪で、車体は凸の形(出っ張りが前):
 #
-#          前(+x)
-#     front_left ── front_right
-#         |    base_link   |       ← ロボットの中心
-#     rear_left  ── rear_right
+#              前(+x)
+#           ┌──────────┐
+#           │  front   │
+#     ┌─────┘          └─────┐
+#     │rear_left   rear_right│   ← base_link(ロボットの中心)は 3 つのモジュールの真ん中
+#     └──────────────────────┘
+#
+#   車体は 386.5 mm(左右)× 396.5 mm(前後)。base_link は後ろの端から 160.25 mm、左右の真ん中。
+#   その場で回ると、半径 251 mm の円に収まる(robot_nav の nav2_params.yaml の robot_radius)。
 #
 #   モジュールの数は、下の 4 つの並び(module_names / device_ids / module_x / module_y)の長さで決まる。
 #   4 つの数をそろえれば 2 個以上なら何個でもよい(設定画面 drive_setup で選ぶと簡単)
 #
 swerve_drive:
   ros__parameters:
-    module_names: [front_left, front_right, rear_left, rear_right]
-    device_ids:   [1, 2, 3, 4]              # 各モジュールの STM32 の ID(stm<ID>/command)
-    module_x:     [0.25, 0.25, -0.25, -0.25]  # 中心から前に何 m(後ろはマイナス)
-    module_y:     [0.25, -0.25, 0.25, -0.25]  # 中心から左に何 m(右はマイナス)
-    wheel_radius: 0.05                      # タイヤの半径 [m]
+    module_names: [front, rear_left, rear_right]
+    device_ids:   [1, 2, 3]                 # 各モジュールの STM32 の ID(stm<ID>/command)
+    module_x:     [0.152, -0.076, -0.076]   # 中心から前に何 m(後ろはマイナス)
+    module_y:     [0.0, 0.109, -0.109]      # 中心から左に何 m(右はマイナス)
+    wheel_radius: 0.0275                    # タイヤの半径 [m](直径 55 mm)
     # タイヤの速さの上限 [rad/s]。STM32 が出せる速さ以下にする:
-    #   app_config.h の APP_SWERVE_MAX_MOTOR_SPEED × APP_SWERVE_WHEEL_RATIO(今は 25 × 0.5 = 12.5)
-    #   (12 rad/s × 0.05 m = 0.6 m/s。超えると、全部のモジュールを同じ割合で遅くする)
-    max_wheel_speed: 12.0
+    #   app_config.h の APP_SWERVE_MAX_MOTOR_SPEED × APP_SWERVE_WHEEL_RATIO(今は 25 × 3.1373 = 78.43)
+    #   (78.43 rad/s × 0.0275 m = 約 2.2 m/s。超えると、全部のモジュールを同じ割合で遅くする)
+    #   APP_SWERVE_MAX_MOTOR_SPEED はまだ仮の値。モーターが分かったら、drive_setup で直す
+    max_wheel_speed: 78.43
     cosine_scale: false                     # 向きが合うまでタイヤを遅くする(STM32 の APP=swerve がやるので false)
     cmd_timeout_s: 0.5                      # cmd_vel がこれ以上来なければ止まる
     state_timeout_s: 0.5                    # モジュールの状態がこれ以上来なければオドメトリを止める

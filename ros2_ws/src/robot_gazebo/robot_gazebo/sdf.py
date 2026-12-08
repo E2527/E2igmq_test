@@ -26,7 +26,7 @@ from xml.sax.saxutils import escape
 WORLD = 'field'
 ROBOT = 'robot'
 LIDAR_TOPIC = 'lidar'
-ROBOT_SIZE = 0.48           # ロボットの四角の 1 辺 [m](robot_radius 0.35 の円に入る大きさ)
+ROBOT_SIZE = 0.38           # ロボットの四角の 1 辺 [m](robot_radius 0.27 の円に入る大きさ。本物は凸の形)
 ROBOT_HEIGHT = 0.30         # 箱の高さ [m]
 ROBOT_MASS = 15.0           # [kg]
 CEILING = 2.0               # 「天井まで」の図形(z_max なし)を、この高さの物にする [m]

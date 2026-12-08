@@ -3,6 +3,7 @@ import os
 
 import pytest
 from swerve_drive import firmware_sim
+from swerve_drive import setup_files
 
 
 def _firmware_dir():
@@ -40,7 +41,11 @@ def test_swerve_module_turns_and_drives(lib):
 
 def test_wrong_gear_ratio_shows_up(lib):
     # ファームウェアの設定より、本当の機構の向きのギア比が 2 倍だと、本当の向きは行き過ぎる
-    sim = firmware_sim.SwerveSim(lib, mech_steer_ratio=0.5)
+    # (設定の値は app_config.h から読む。機構に合わせて書き換えても、このテストはそのまま通る)
+    with open(os.path.join(FIRMWARE_DIR, 'motor_node_f303k8', 'Core', 'Inc', 'app_config.h'),
+              encoding='utf-8') as f:
+        steer = setup_files.read_defines(f.read())['APP_SWERVE_STEER_RATIO']
+    sim = firmware_sim.SwerveSim(lib, mech_steer_ratio=2.0 * steer)
     try:
         angle, _, true_angle, _ = sim.run(0.5, 0.0, True, 2.0)
         assert abs(angle - 0.5) < 0.05 and abs(true_angle - 1.0) < 0.05

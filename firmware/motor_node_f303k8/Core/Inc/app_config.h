@@ -52,9 +52,13 @@
 /* ---- スワーブのモジュール(make APP=swerve)。機構に合わせて書き換える ----
  * モーターの速さと回転は「差動ギアに入る軸」で測る。APP_COUNTS_PER_REV は、この軸 1 回転あたりの
  * エンコーダのカウント数にする(モーターの軸ではなく、減速したあとの軸)。
- * 符号が逆(向きが反対に回る、タイヤが後ろに転がる)なら、その比をマイナスにする。 */
-#define APP_SWERVE_STEER_RATIO 0.25f        /* 2 個が同じ向きに 1 rad 回ると、モジュールが何 rad 回るか */
-#define APP_SWERVE_WHEEL_RATIO 0.5f         /* 2 個が逆向きに 1 rad ずつ回ると、タイヤが何 rad 回るか */
+ * 符号が逆(向きが反対に回る、タイヤが後ろに転がる)なら、その比をマイナスにする。
+ * 今の値は 3 輪の足回りの CAD から求めた: モーター側 40 歯 → リングギアの外側 60 歯(上下 2 枚)、
+ * リングギアの内側のかさ歯車 80 歯 → タイヤの軸のかさ歯車 17 歯。
+ *   STEER = 40/60 = 0.6667、WHEEL = 40/60 × 80/17 = 3.1373(符号は実機で確かめる)
+ * APP_COUNTS_PER_REV と APP_SWERVE_MAX_MOTOR_SPEED は、モーター(減速比・エンコーダ)が分かったら直す */
+#define APP_SWERVE_STEER_RATIO 0.6667f      /* 2 個が同じ向きに 1 rad 回ると、モジュールが何 rad 回るか */
+#define APP_SWERVE_WHEEL_RATIO 3.1373f      /* 2 個が逆向きに 1 rad ずつ回ると、タイヤが何 rad 回るか */
 #define APP_SWERVE_COUPLING 0.0f            /* モジュールだけが 1 rad 回ると、タイヤが何 rad 回るか */
 #define APP_SWERVE_ANGLE_KP 8.0f            /* 向きのずれ 1 rad → 向きを変える速さ 8 rad/s */
 #define APP_SWERVE_ANGLE_KD 0.0f            /* ブレーキ: 向きの変わる速さの差にかける(行き過ぎるとき 0.1〜0.5) */
