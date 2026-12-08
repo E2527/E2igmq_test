@@ -56,11 +56,11 @@ def test_map_to_odom_follows_teleport(nodes):
                     return t.transform.translation.x, t.transform.translation.y
         return None
 
-    # 最初のオドメトリで、赤のスタート位置 (-2.5, -1.5) に置かれる(オドメトリは (0.9, 0))
+    # 最初のオドメトリで、赤のスタート位置 (-2.5, -1.1) に置かれる(オドメトリは (0.9, 0))
     world.on_odom(_odom(0.9, 0.0))
     assert _spin_until(executor, lambda: latest() is not None
                        and math.isclose(latest()[0], -3.4, abs_tol=1e-6))
-    assert latest()[1] == pytest.approx(-1.5)
+    assert latest()[1] == pytest.approx(-1.1)
 
     # 置き直すと、map → odom も新しい値になる(前は最初の値のままだった)
     target = PoseStamped()
