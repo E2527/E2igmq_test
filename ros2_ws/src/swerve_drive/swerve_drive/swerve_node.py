@@ -67,6 +67,10 @@ class SwerveNode(Node):
         self.base_frame = p('base_frame', 'base_link').value
         self.publish_tf = p('publish_tf', True).value
         rate_hz = p('rate_hz', 50.0).value
+        # rviz2 とコンソールの矢印(markers)を出す回数。見るためだけなので、指令の 50 Hz より少なくてよい。
+        # 50 Hz で出すと、矢印のメッセージを作る・Wi-Fi で送る・コンソールで読むのが重かった
+        self.marker_period_s = 1.0 / max(1.0, p('marker_rate_hz', 10.0).value)
+        self.marker_time = 0.0
         # ロボットコンソールの「設定」タブから、動いている途中で変えられる設定
         kin = self.kinematics
         live_params.attach(self, {
@@ -199,7 +203,9 @@ class SwerveNode(Node):
             body = self.kinematics.forward(*states)
             self.pose = list(integrate_pose(*self.pose, *body, dt))
             self.publish_odometry(body)
-        self.publish_markers(commands, states)
+        if now - self.marker_time >= self.marker_period_s:
+            self.marker_time = now
+            self.publish_markers(commands, states)
 
     def late_devices(self, now):
         """状態がしばらく届いていない基板の名前の一覧."""
