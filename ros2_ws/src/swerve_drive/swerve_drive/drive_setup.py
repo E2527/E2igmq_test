@@ -230,9 +230,14 @@ class SetupWindow(QWidget):
                 return
             files.append((self.nav2_params, ls.write_nav2, nav))
         try:
+            # 先に全部のファイルの新しい中身を作ってから書く。1 つずつ書くと、あとのファイルで
+            # まちがい(nav2_params.yaml に項目がないなど)が見つかったとき、前のファイルだけ
+            # 書き換わった中途半端な状態になるため
+            texts = []
             for path, writer, values in files:
                 with open(path, encoding='utf-8') as f:
-                    text = writer(f.read(), values)
+                    texts.append((path, writer(f.read(), values)))
+            for path, text in texts:
                 with open(path, 'w', encoding='utf-8') as f:
                     f.write(text)
         except (OSError, KeyError) as e:

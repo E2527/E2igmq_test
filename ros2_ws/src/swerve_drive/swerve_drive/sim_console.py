@@ -300,8 +300,12 @@ class SimulatorWindow(rc.ConsoleWindow):
     def reset_load(self):
         """保存したものを消して、ふだんの値にもどす."""
         path = ls.sim_path()
-        if os.path.isfile(path):
-            os.remove(path)
+        try:
+            if os.path.isfile(path):
+                os.remove(path)
+        except OSError as e:    # 保存と同じく、消せなくても画面は落とさずに知らせる
+            QMessageBox.critical(self, 'もどせませんでした', str(e))
+            return
         values = self.default_load_values()
         self.load_box.set_values(values)
         self.view_timer.setInterval(int(1000 / values['view_fps']))
