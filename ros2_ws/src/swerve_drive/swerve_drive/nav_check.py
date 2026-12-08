@@ -28,7 +28,7 @@ import time
 from . import routes as rt
 from . import sim_faults as sf
 
-ROBOT_RADIUS = 0.35         # nav2_params.yaml の robot_radius
+ROBOT_RADIUS = 0.27         # nav2_params.yaml の robot_radius(test_nav_check.py でそろっているか確かめる)
 MARGIN = 0.10               # 道のまわりに、さらにこれだけ空いている場所を探す [m]
 NEED = ROBOT_RADIUS + MARGIN
 NEAR_WALL = NEED + 0.15     # 「壁ぎわ」のケース: 折り返す点の空きがこれより小さい場所を探す

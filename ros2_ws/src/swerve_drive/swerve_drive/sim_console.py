@@ -598,9 +598,14 @@ class SimulatorWindow(rc.ConsoleWindow):
             item.setToolTip(text)
             self.check_table.setItem(row, col, item)
         self.check_table.scrollToBottom()
+        # rclpy は、同じ行から重さ(INFO・WARN)の違うログを出すと ValueError になるので、行を分ける
+        # (前は、合格のあとに不合格が出ると落ちて、その不合格がログに残らなかった)
         log = self.node.get_logger()
-        (log.warn if result.result == nc.FAIL else log.info)(
-            '動作チェックの結果: ' + ' | '.join(result.row()))
+        text = '動作チェックの結果: ' + ' | '.join(result.row())
+        if result.result == nc.FAIL:
+            log.warning(text)
+        else:
+            log.info(text)
 
     def finish_check(self, text):
         """動作チェックが終わったら、画面の故障・障害物の設定に戻す."""
