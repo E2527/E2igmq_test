@@ -13,6 +13,7 @@
 #   ./sim.sh imu        … IMU(ジャイロ)のふりを足して、オドメトリと合わせる(drive_setup の「IMU を使う」でも)
 #   ./sim.sh gz         … 物理と LiDAR を Gazebo にまかせる(3D の画面も開く。./sim.sh gznogui で画面なし)
 #   ./sim.sh check      … 自動操縦の動作チェック(16 ケース)を、開いたらすぐ自動で走らせて合否を出す
+#   ./sim.sh check 15 x5 … 15 番のケースだけを 5 回くり返す(3,15 のように並べてもよい)
 #
 # 起動する前に、変わったところだけ colcon build する(数秒)。Ctrl+C で全部止まる。
 # コンテナの中では、~/ros2_ws で ./sim.sh(同じ使い方)を実行する。

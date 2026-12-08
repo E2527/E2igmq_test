@@ -797,6 +797,75 @@ def _mirrored_case(case):
     return c
 
 
+MAX_TIMES = 99     # くり返す回数の上限(まちがえて大きな数を入れても、何時間も走らないように)
+
+
+def parse_case_numbers(text):
+    """
+    「15」「3,15」「3 15」のような文字から、走らせるケースの並びを作る.
+
+    ./sim.sh check 15 で、決まったケースだけを走らせるのに使う。
+    同じ番号のケースが 2 つある(9 番)ときは、両方を入れる。
+    知らない番号があれば ValueError(まちがいに気づけるように、黙って飛ばさない)。
+    """
+    numbers = [int(s) for s in text.replace(',', ' ').split()]
+    if not numbers:
+        raise ValueError('ケースの番号がありません')
+    known = {c.number for c in CASES}
+    unknown = [n for n in numbers if n not in known]
+    if unknown:
+        raise ValueError(f'{", ".join(map(str, unknown))} 番のケースはありません'
+                         f'(1〜{max(known)})')
+    return [c for n in numbers for c in CASES if c.number == n]
+
+
+def repeat_cases(cases, times):
+    """
+    ケースの並びを times 回くり返す(1, 2, 3, 1, 2, 3 の順).
+
+    たまにしか失敗しないケースは、1 回では直ったかわからないので、何回も走らせて確かめる。
+    同じケースを続けて走らせず、一回りずつにするのは、途中で止めても、どのケースも同じくらい走っているように。
+    """
+    times = max(1, min(MAX_TIMES, int(times)))
+    return list(cases) * times
+
+
+def preset_from_env(env):
+    """
+    ./sim.sh check 15 x5 が渡す環境変数から (ケースの並び か None, 回数, まちがいの文).
+
+    SIM_CHECK_CASES … 「15」「3,15」。なければ None(画面の選択のまま = 全部)
+    SIM_CHECK_TIMES … くり返す回数。なければ 1
+    まちがっていてもシミュレーターは開きたいので、例外にせず、まちがいの文を返す。
+    """
+    error = ''
+    cases = None
+    text = env.get('SIM_CHECK_CASES', '').strip()
+    if text:
+        try:
+            cases = parse_case_numbers(text)
+        except ValueError as e:
+            error = str(e)
+    raw = env.get('SIM_CHECK_TIMES', '').strip()
+    try:
+        times = int(raw) if raw else 1
+    except ValueError:
+        times = 1
+        error = error or f'回数 {raw} が数ではありません'
+    return cases, max(1, min(MAX_TIMES, times)), error
+
+
+def attempt_numbers(results):
+    """結果のそれぞれが、そのケースの何回目か(1 から)の並び."""
+    seen = {}
+    attempts = []
+    for r in results:
+        key = (r.number, r.name)
+        seen[key] = seen.get(key, 0) + 1
+        attempts.append(seen[key])
+    return attempts
+
+
 def summary(results):
     """全部の結果を 1 行にまとめる(合格・不合格・飛ばしたの数)."""
     counts = {k: sum(1 for r in results if r.result == k) for k in (PASS, FAIL, SKIP)}
@@ -804,12 +873,40 @@ def summary(results):
             f'飛ばした {counts[SKIP]}')
 
 
+def repeat_summary(results):
+    """
+    くり返したケースごとの、合格した回数と位置のずれの幅(1 ケース 1 行).
+
+    何回も走らせたときに、「5 回中 何回 合格したか」をひと目で見られるように。
+    1 回しか走っていないケースは出さない。
+    """
+    groups = {}
+    for r in results:
+        groups.setdefault((r.number, r.name), []).append(r)
+    lines = []
+    for (number, name), rs in groups.items():
+        if len(rs) < 2:
+            continue
+        passed = sum(1 for r in rs if r.result == PASS)
+        line = f'{number:>2}. {name}  合格 {passed} / {len(rs)}'
+        drifts = [r.drift for r in rs if r.drift is not None]
+        if drifts:
+            line += f'  位置のずれ 最大 {min(drifts):.2f}〜{max(drifts):.2f} m'
+        lines.append(line)
+    return lines
+
+
 def report_text(results, drive='', stamp=None):
     """結果を保存する文(人が読む形)."""
     stamp = stamp or time.strftime('%Y-%m-%d %H:%M:%S')
     lines = [f'# 自動操縦の動作チェック {stamp}  足回り: {drive or "?"}', summary(results), '']
-    for r in results:
+    repeated = repeat_summary(results)
+    if repeated:
+        lines += ['くり返したケースのまとめ:'] + repeated + ['']
+    for r, attempt in zip(results, attempt_numbers(results)):
         number, name, result, seconds, reason = r.row()
+        if repeated:
+            name += f'({attempt} 回目)'
         rev = '' if r.reversals is None else f'  折り返し {r.reversals} 回'
         lines.append(f'{number:>2}. [{result}] {name}  {seconds}{rev}  {reason}'.rstrip())
     return '\n'.join(lines) + '\n'
