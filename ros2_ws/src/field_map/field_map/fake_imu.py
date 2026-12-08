@@ -25,6 +25,7 @@ from rclpy.node import Node
 from sensor_msgs.msg import Imu
 
 from . import imu_sim
+from .fast_spin import spin
 
 
 def yaw_of(q):
@@ -71,7 +72,7 @@ def main():
     rclpy.init()
     node = FakeImu()
     try:
-        rclpy.spin(node)
+        spin(node)      # 軽い待ち受け(シミュレーション用のノードだけ。fast_spin.py)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:

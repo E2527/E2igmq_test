@@ -13,6 +13,7 @@ stm_bridge と STM32 の代わりに、トピックで直接やり取りする:
 
 import time
 
+from field_map.fast_spin import spin
 import rclpy
 from rclpy.node import Node
 from std_msgs.msg import Float32MultiArray
@@ -68,7 +69,7 @@ def main():
     rclpy.init()
     node = FakeWheels()
     try:
-        rclpy.spin(node)
+        spin(node)      # 軽い待ち受け(シミュレーション用のノードだけ。fast_spin.py)
     except KeyboardInterrupt:
         pass
     finally:
