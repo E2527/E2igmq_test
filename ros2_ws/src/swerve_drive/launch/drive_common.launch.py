@@ -10,25 +10,49 @@
                   /cmd_vel に出す。手で操縦する方が優先
     自分の位置を合わせる(amcl のとき)… robot_nav の localization.launch.py(AMCL。LiDAR で地図とのずれを直す)
     自動操縦(nav のとき)… robot_nav の nav.launch.py(Nav2)
+                  sim のときは、シミュレーターの「計算の重さ」で保存した値(sim_load.yaml)を
+                  nav2_params.yaml に入れたコピーを渡す(load_settings.py)
     IMU とオドメトリを合わせる(imu のとき)… robot_nav の imu.launch.py(robot_localization の EKF)
     操縦と表示 … teleop.launch.py(ロボットコンソール / シミュレーター、ゲームパッド)
 
 引数は swerve.launch.py の説明を見る。
 """
 
+import os
+
+from ament_index_python.packages import get_package_share_directory, PackageNotFoundError
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription
+from launch.actions import (DeclareLaunchArgument, GroupAction, IncludeLaunchDescription,
+                            OpaqueFunction, SetLaunchConfiguration)
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
+from swerve_drive.load_settings import sim_nav2_params
 from swerve_drive.robot_config import override_params, ROBOT_NODES
 
 
 def _not(name):
     """引数の反対(true なら false、それ以外なら true。起動ファイルの引数の文字のまま)."""
     return PythonExpression(["'false' if '", LaunchConfiguration(name), "' == 'true' else 'true'"])
+
+
+def _nav2_params(context):
+    """
+    AMCL と Nav2 に渡す設定のファイルを決める(nav2_params に入れる).
+
+    ふだんは robot_nav の nav2_params.yaml。sim のときは、シミュレーターで保存した計算の重さ
+    (sim_load.yaml)があれば、その値を入れたコピー。
+    """
+    try:
+        path = os.path.join(get_package_share_directory('robot_nav'), 'config',
+                            'nav2_params.yaml')
+    except PackageNotFoundError:    # robot_nav がない(自動操縦を使わない)ときは何もしない
+        return []
+    if IfCondition(LaunchConfiguration('sim')).evaluate(context):
+        path = sim_nav2_params(path)
+    return [SetLaunchConfiguration('nav2_params', path)]
 
 
 def _include(package, file, arguments, condition=None):
@@ -56,6 +80,7 @@ def generate_launch_description():
         DeclareLaunchArgument('gazebo', default_value='false'),
         DeclareLaunchArgument('gazebo_gui', default_value='true'),
         DeclareLaunchArgument('log', default_value='true'),
+        OpaqueFunction(function=_nav2_params),     # 下の AMCL と Nav2 より前に決める
 
         # シミュレーションの世界(sim のとき)。AMCL を使うときは、map → odom を AMCL にまかせる
         # Gazebo のときは、LiDAR は Gazebo が出し、本当の位置は Gazebo から受け取る
@@ -94,13 +119,15 @@ def generate_launch_description():
 
         # 自分の位置を合わせる(AMCL)。シミュレーションでは、地図のノードは上の世界が起動している
         _include('robot_nav', 'localization.launch.py',
-                 {'field': field, 'map': _not('sim'), 'amcl': 'true'}, IfCondition(amcl)),
+                 {'field': field, 'map': _not('sim'), 'amcl': 'true',
+                  'params_file': LaunchConfiguration('nav2_params')}, IfCondition(amcl)),
         # IMU とオドメトリを合わせて odom → base_link を出す(足回りの publish_tf は起動ファイルが false にする)
         _include('robot_nav', 'imu.launch.py', {'imu': 'true'},
                  IfCondition(LaunchConfiguration('imu'))),
         # 自動操縦(Nav2)。地図と AMCL は上で起動する
         _include('robot_nav', 'nav.launch.py',
-                 {'field': field, 'map': 'false', 'amcl': 'false'}, IfCondition(nav)),
+                 {'field': field, 'map': 'false', 'amcl': 'false',
+                  'params_file': LaunchConfiguration('nav2_params')}, IfCondition(nav)),
 
         # 操縦と表示(PC で)。PC から Wi-Fi で操縦するときは、PC で teleop.launch.py を起動する。
         # nav / amcl は、上で起動するので false を渡す(渡さないと、この起動ファイルの nav / amcl が

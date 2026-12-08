@@ -42,7 +42,8 @@ STM32 から返ってくる実際の向きと速さから、ロボットがど�
 | `swerve_drive/robot_console.py` | **ロボットコンソール**: WASD の操縦、速さ、軌跡、状態、停止ボタンを 1 つにまとめたウィンドウ(ROS とのやり取りとウィンドウ) |
 | `swerve_drive/console_state.py` | コンソールに表示するデータ(ROS にも画面にも依存しない。テストあり) |
 | `swerve_drive/console_theme.py` / `console_widgets.py` | コンソールの図の色・フォントと、各部品の絵(PyQt5) |
-| `swerve_drive/drive_setup.py` | **ギア比と寸法の設定画面**(`app_config.h` と `swerve.yaml` の値を書き換える。読み書きは `setup_files.py`) |
+| `swerve_drive/drive_setup.py` | **ギア比と寸法の設定画面**(`app_config.h` と `swerve.yaml` の値を書き換える。読み書きは `setup_files.py`)。自動操縦の計算の重さ(`nav2_params.yaml`)も変えられる |
+| `swerve_drive/load_settings.py` / `load_box.py` | **計算の重さ**の設定(MPPI・AMCL など。シミュレーターと `drive_setup` で使う。読み書きは ROS なし、`test/test_load_settings.py`) |
 | `swerve_drive/teleop_keys.py` | 押しているキー → 速さの計算 |
 | `swerve_drive/robot_status.py` | `/diagnostics` と停止ボタン(`/drive_stop`)の共通の部品 |
 | `swerve_drive/firmware_modules.py` | 実機の代わりに、**STM32 のファームウェアをそのまま動かして**モジュールのふりをする(`firmware:=true`) |
@@ -134,6 +135,8 @@ ros2 launch swerve_drive swerve.launch.py sim:=true console:=true
 - **ずれ**:灰色の三角がシミュレーションの「本当の位置」、黒い三角がオドメトリから見た位置です。滑りや向きのずれを入れると、オドメトリはずれていきます。シミュレーターでは AMCL が動いていて、LiDAR と地図を重ねてずれを直すので、黒い三角は灰色の三角の近くにもどります(`./sim.sh noamcl` だと直さず、離れていく。[robot_nav の README](../robot_nav/README.md#地図とのずれを直すamcl))。
 - **Gazebo で動かす**:`./sim.sh gz` で、ロボットの動き(壁にぶつかると止まる)と LiDAR を Gazebo にまかせます。3D の画面も開きます(重いときは `./sim.sh gznogui`)。この表の機能はそのまま使えます([robot_gazebo の README](../robot_gazebo/README.md))。
 - **動作チェック**:自動操縦の 16 ケース([robot_nav の README](../robot_nav/README.md#折り返しの確認16-ケース))を自動で走らせて、合格・不合格・理由を表に出します。`./sim.sh nav` で開いて「▶ チェック開始」、または `./sim.sh check` で開いたらすぐ始まります。進み具合(何ケース目か、残り時間の目安)は、タブの進捗バーと道具バーに出ます。走っている間に地図の上の位置(AMCL)が本当の位置から大きくずれたら「位置を見失った」で不合格にし、全部終わる・止めると、ロボットはスタート位置に戻ります。結果は `~/ros2_ws/check_results/` にも保存されます。「くり返し」で回数を変えると、選んだケースをその回数だけ一回りずつ走らせます(`./sim.sh check 15 x5` なら、15 番を 5 回)。
+
+- **計算の重さ**:PC が重いときに、自動操縦(MPPI・AMCL)などの計算を軽くします(下の「[計算の重さを変える](#計算の重さを変えるpc-が重いとき)」)。
 
 シミュレーターは、実機の `stm_bridge` の知らせが届くと、道具バーに注意を出します。実機はロボットコンソールで動かしてください。
 
@@ -319,6 +322,28 @@ STM32 のギア比・エンコーダのカウント数・モーターの上限�
 - タイヤの速さの上限(`max_wheel_speed`)は、STM32 が出せる速さ(モーターの上限 × タイヤのギア比)から自動で決めます。画面の下に、ロボットの最高速度も出ます。
 - モジュールの数と並べ方も、ここで変えられます(下の「モジュールの数を変える」)。
 - 保存したら、STM32 は書き込み直し(`make APP=swerve NODE_ID=… flash`)、Pi / PC は起動し直します。`./sim.sh fw` なら、起動し直すだけで両方に反映されます。
+- 下の「自動操縦の計算の重さ」で、`robot_nav/config/nav2_params.yaml` の MPPI・AMCL の値も変えられます(「[計算の重さを変える](#計算の重さを変えるpc-が重いとき)」)。
+
+## 計算の重さを変える(PC が重いとき)
+
+`./sim.sh nav` などが重いときは、いちばん重い自動操縦の計算(MPPI が試す動きの数など)を減らします。少しなめらかさや正確さは落ちますが、ふつうに走ります。
+
+| 項目 | 標準(重い) | おすすめ(軽い) | もっと軽く(古い PC) |
+|---|---|---|---|
+| 速さを計算する回数(`controller_frequency`) | 20 Hz | 20 Hz | 15 Hz |
+| MPPI が試す動きの数(`batch_size`) | 1000 | 500 | 400 |
+| MPPI が先を読む段数(`time_steps`) | 56(2.8 秒先) | 40(2.0 秒先) | 30(2.0 秒先) |
+| AMCL の位置の候補の数(最小 / 最大) | 300 / 500 | 200 / 500 | 200 / 500 |
+| AMCL が使う LiDAR の点(`max_beams`) | 30 | 30 | 30 |
+| ローカルのコストマップを出す回数 | 2 Hz | 1 Hz | 1 Hz |
+| 実機のふり(`fake_modules`)の計算の回数 ※ | 100 Hz | 50 Hz | 50 Hz |
+| シミュレーターの画面を描き直す回数 ※ | 30 fps | 20 fps | 15 fps |
+
+※ はシミュレーターだけの項目。MPPI の `model_dt`(1 段の時間)は、`1 / controller_frequency` に自動で合わせます。
+
+- **シミュレーションだけ軽くする**:シミュレーターの「シミュレーション」タブの「**計算の重さ**」で、組み合わせを選ぶ(1 つずつ変えてもよい)→「保存」→ `./sim.sh` を起動し直す。
+  保存先は `ros2_ws/robot_config/sim_load.yaml`(git には入らない)。起動するときに、`nav2_params.yaml` にこの値を入れたコピー(`sim_nav2_params.yaml`)を作って Nav2 に渡すので、`nav2_params.yaml` そのものは変わりません。画面の描き直しの回数だけは、保存するとすぐ変わります。「ふだんの値にもどす」で消せます。
+- **ロボット(実機)の設定を変える**:`drive_setup` の「**自動操縦の計算の重さ**」で変えて「保存」すると、`robot_nav/config/nav2_params.yaml` の値だけを書き換えます(コメントはそのまま。シミュレーションのふだんの値にもなる)。自動操縦を動かす機械(今は PC。Pi で動かすときは Pi のイメージを作り直す)で起動し直すと反映されます。
 
 ## モジュールの数を変える
 

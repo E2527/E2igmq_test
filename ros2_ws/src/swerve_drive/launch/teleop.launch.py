@@ -32,6 +32,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
+from swerve_drive.load_settings import sim_node_params
 from swerve_drive.robot_config import GAMEPAD_NODES, override_params
 
 
@@ -55,7 +56,9 @@ def generate_launch_description():
                  "'", LaunchConfiguration('console'), "' == 'true' and '",
                  LaunchConfiguration('simulator'), "' != 'true'"]))),
         # シミュレーター(ロボットコンソール + シミュレーションを操る機能)。sim のとき
+        # 画面を描き直す回数は、シミュレーターの「計算の重さ」で変えられる(sim_load.yaml)
         Node(package='swerve_drive', executable='simulator', name='simulator',
+             parameters=sim_node_params('simulator'),
              condition=IfCondition(PythonExpression([
                  "'", LaunchConfiguration('console'), "' == 'true' and '",
                  LaunchConfiguration('simulator'), "' == 'true'"]))),

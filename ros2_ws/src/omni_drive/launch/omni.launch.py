@@ -43,6 +43,7 @@ from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import EnvironmentVariable, LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
+from swerve_drive.load_settings import sim_node_params
 from swerve_drive.robot_config import override_params
 import yaml
 
@@ -67,8 +68,10 @@ def _boards(context):
     if IfCondition(LaunchConfiguration('sim')).evaluate(context):
         use_firmware = IfCondition(LaunchConfiguration('firmware')).evaluate(context)
         name = 'firmware_wheels' if use_firmware else 'fake_wheels'
+        # fake_wheels の計算の回数は、シミュレーターの「計算の重さ」で変えられる(sim_load.yaml)
+        extra = [] if use_firmware else sim_node_params(name)
         return [Node(package='omni_drive', executable=name, name=name,
-                     parameters=[config, {'boards': boards}], output='screen')]
+                     parameters=[config, {'boards': boards}, *extra], output='screen')]
     bridge_config = os.path.join(get_package_share_directory('stm_bridge'), 'config',
                                  'bridge.yaml')
     overrides = {'device_ids': boards}

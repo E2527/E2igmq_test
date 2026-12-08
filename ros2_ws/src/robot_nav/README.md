@@ -230,6 +230,7 @@ docker compose --profile robot up -d drive
 | `vx_max` / `vy_max` / `wz_max` | 自動操縦の速さの上限。足回りが出せる速さ以下に。`FollowPath` と `FollowPathTurning` の両方を同じに |
 | `xy_goal_tolerance` / `yaw_goal_tolerance` | これだけ近づいたら「着いた」。小さすぎると、ゴールのまわりでうろうろする |
 | `alpha1`〜`alpha5`(amcl) | オドメトリのずれの大きさ。タイヤがよく滑るなら大きくする |
+| `batch_size` / `time_steps` / `controller_frequency`、`min_particles` / `max_particles` / `max_beams`(amcl) | 計算の重さ。PC が重いときは小さく。`drive_setup` の「自動操縦の計算の重さ」で変えられる(シミュレーションだけ軽くするなら、シミュレーターの「計算の重さ」。[swerve_drive の README](../swerve_drive/README.md#計算の重さを変えるpc-が重いとき)) |
 
 変えたら `colcon build` し直します(`./sim.sh` は自動でやります)。設定の書きまちがいは `test/test_params.py` で見つけられます。
 
