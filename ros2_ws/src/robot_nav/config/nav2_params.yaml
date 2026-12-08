@@ -67,7 +67,7 @@ bt_navigator:
     robot_base_frame: base_link
     odom_topic: /odom
     bt_loop_duration: 10
-    default_server_timeout: 20
+    default_server_timeout: 100     # planner などの「受け付けた」という返事を待つ [ms]。20 だと、重いとき(Pi など)に間に合わず、ゴールが失敗する
     wait_for_service_timeout: 1000
     navigators: ["navigate_to_pose", "navigate_through_poses"]
     navigate_to_pose:
