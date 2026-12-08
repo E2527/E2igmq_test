@@ -34,10 +34,21 @@ def test_load_dump_roundtrip():
     'steps: [{type: wait, seconds: -1}]',
     'route: {team: green}',
     'route: {waypoints: fly}',
+    # nan・inf は Nav2 の planner_server を落とすので、読むときに断る
+    'steps: [{type: go, points: [[nan, 0.0, 0]]}]',
+    'steps: [{type: go, points: [[0.0, .inf, 0]]}]',
+    'steps: [{type: go, points: [[0.0, 0.0, -.inf]]}]',
+    'steps: [{type: wait, seconds: .nan}]',
 ])
 def test_bad_routes(text):
     with pytest.raises(rt.RouteError):
         rt.load_route(text)
+
+
+def test_points_are_finite():
+    assert rt.points_are_finite([(1.0, -0.5, 0.0), (0.0, 0.0, math.pi)])
+    assert not rt.points_are_finite([(1.0, -0.5, 0.0), (float('nan'), 0.0, 0.0)])
+    assert not rt.points_are_finite([(0.0, float('inf'), 0.0)])
 
 
 def test_mirror_for_the_other_team():

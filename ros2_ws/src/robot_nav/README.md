@@ -105,6 +105,7 @@ LiDAR と地図を重ねて、地図とのずれを定期的に直す **AMCL**(`
 - 読み込んだ手順の走る点は、地図に紫の薄い点線で出ます。
 - 走れなかったら(道が見つからない、行き詰まった)、そこで止まります。理由は上の自動操縦の状態に出ます。
 - 例: `routes/example.yaml`(`fields/example.yaml` 用。赤でも青でも障害物にかからない点にしてある)
+- 手で書き換えた手順に `nan` や `.inf`(数でない値)があると、読み込むときに断ります(Nav2 に送ると、`planner_server` が落ちるため)。
 
 ## 試合のタイマーと、赤・青(#20)
 
@@ -212,6 +213,8 @@ docker compose --profile robot up -d drive
 | controller_server | 道に沿って走る速さを、1 秒に 20 回計算する(MPPI。横にも動ける足回り用の設定)。向きの変え方の違う 2 つ(`FollowPath` / `FollowPathTurning`)があり、コンソールが `controller_selector` のトピックで選ぶ |
 | behavior_server | 行き詰まったときに、その場で回る・少し下がる・待つ |
 | bt_navigator | 上の部品を順番に呼ぶ司令塔。ゴールを受け取る(`navigate_to_pose`) |
+
+上の 4 つの部品(planner_server・controller_server・behavior_server・bt_navigator)は、落ちても 2 秒後に起動し直します(`nav.launch.py` の `respawn`)。lifecycle_manager が、落ちたことに気づくまで 10 秒(`bond_timeout`)、そのあと全部を起動し直すので、**自動操縦は 20〜30 秒ほどで使えるようにもどります**。その間のゴールは断られます。
 | cmd_vel_mux | 手で操縦する指令と自動操縦の指令をまとめて `/cmd_vel` に出す(`swerve_drive` にある。足回りと一緒に起動) |
 
 ## 設定(`config/nav2_params.yaml`)

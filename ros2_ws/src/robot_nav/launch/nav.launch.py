@@ -35,6 +35,12 @@ BOND_TIMEOUT_S = 10.0
 # 自動操縦の部品(この順番で起動する)
 NAV_NODES = ['controller_server', 'planner_server', 'behavior_server', 'bt_navigator']
 
+# 部品が落ちたら、この秒数のあとに起動し直す(respawn)。lifecycle_manager は、落ちた部品が戻るのを
+# RESPAWN_WAIT_S 秒まで待って、全部を起動し直す(待たないと、自動操縦が止まったままになる。
+# 前に、nan のゴールで planner_server が落ちて、ロボットコンソールを起動し直すまで走れなくなった)
+RESPAWN_DELAY_S = 2.0
+RESPAWN_WAIT_S = 30.0
+
 
 def generate_launch_description():
     """起動のときの引数と、起動するもの(ノード・読み込むファイル)の一覧を作る."""
@@ -61,16 +67,20 @@ def generate_launch_description():
         # 道を探して、道に沿って走る
         Node(package='nav2_controller', executable='controller_server',
              name='controller_server', output='screen',
+             respawn=True, respawn_delay=RESPAWN_DELAY_S,
              parameters=[params], remappings=to_nav),
         Node(package='nav2_planner', executable='planner_server', name='planner_server',
-             output='screen', parameters=[params]),
+             output='screen', respawn=True, respawn_delay=RESPAWN_DELAY_S, parameters=[params]),
         Node(package='nav2_behaviors', executable='behavior_server', name='behavior_server',
-             output='screen', parameters=[params], remappings=to_nav),
+             output='screen', respawn=True, respawn_delay=RESPAWN_DELAY_S,
+             parameters=[params], remappings=to_nav),
         Node(package='nav2_bt_navigator', executable='bt_navigator', name='bt_navigator',
-             output='screen', parameters=[params]),
+             output='screen', respawn=True, respawn_delay=RESPAWN_DELAY_S, parameters=[params]),
         # 上の部品を順番に起動する(Nav2 の部品は「設定 → 起動」の 2 段階で動き出す)
         Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
              name='lifecycle_manager_navigation', output='screen',
              parameters=[{'autostart': True, 'node_names': NAV_NODES,
-                          'bond_timeout': BOND_TIMEOUT_S}]),
+                          'bond_timeout': BOND_TIMEOUT_S,
+                          'attempt_respawn_reconnection': True,
+                          'bond_respawn_max_duration': RESPAWN_WAIT_S}]),
     ])
