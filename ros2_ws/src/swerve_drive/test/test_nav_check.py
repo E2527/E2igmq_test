@@ -318,3 +318,46 @@ def test_runner_fails_when_localization_is_lost_and_goes_home():
     assert '位置のずれ' in results[0].row()[4]
     # 終わったら、スタート位置に戻す
     assert world.snap.truth == pytest.approx((-2.0, -1.0, 0.0))
+
+
+# ---- ケースを選ぶ・くり返す(./sim.sh check 15 x5) ----
+
+def test_parse_case_numbers():
+    assert [c.number for c in nc.parse_case_numbers('15')] == [15]
+    assert [c.number for c in nc.parse_case_numbers('3,15')] == [3, 15]
+    assert [c.number for c in nc.parse_case_numbers(' 15 3 ')] == [15, 3]
+    # 9 番は 2 つある(着いてから回る・走りながら回る)ので、両方
+    assert [c.number for c in nc.parse_case_numbers('9')] == [9, 9]
+    for bad in ('', '99', '3,abc'):
+        with pytest.raises(ValueError):
+            nc.parse_case_numbers(bad)
+
+
+def test_repeat_cases_goes_round_and_limits_times():
+    a, b = nc.CASES[0], nc.CASES[2]
+    assert nc.repeat_cases([a, b], 3) == [a, b, a, b, a, b]
+    assert nc.repeat_cases([a], 0) == [a]           # 0 回は 1 回にする
+    assert len(nc.repeat_cases([a], 1000)) == nc.MAX_TIMES
+
+
+def test_preset_from_env():
+    assert nc.preset_from_env({}) == (None, 1, '')
+    cases, times, error = nc.preset_from_env({'SIM_CHECK_CASES': '15', 'SIM_CHECK_TIMES': '5'})
+    assert [c.number for c in cases] == [15] and times == 5 and error == ''
+    # まちがっていても例外にしない(シミュレーターは開く)
+    cases, times, error = nc.preset_from_env({'SIM_CHECK_CASES': '99', 'SIM_CHECK_TIMES': 'x'})
+    assert cases is None and times == 1 and '99' in error
+
+
+def test_report_text_shows_attempts_and_repeat_summary():
+    results = [nc.CaseResult(15, '滑り', nc.PASS, seconds=20.0, drift=0.19),
+               nc.CaseResult(15, '滑り', nc.FAIL, '1 番目の経由地点を通らなかった', 20.0,
+                             drift=0.26),
+               nc.CaseResult(15, '滑り', nc.PASS, seconds=20.0, drift=0.22)]
+    assert nc.attempt_numbers(results) == [1, 2, 3]
+    text = nc.report_text(results, 'swerve', stamp='2026-01-01 00:00:00')
+    assert '15. 滑り  合格 2 / 3  位置のずれ 最大 0.19〜0.26 m' in text
+    assert '滑り(2 回目)' in text
+    # 1 回ずつなら、まとめも「何回目」も出さない(今までと同じ形)
+    once = nc.report_text(results[:1], 'swerve', stamp='2026-01-01 00:00:00')
+    assert 'まとめ' not in once and '回目' not in once

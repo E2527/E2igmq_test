@@ -19,6 +19,9 @@
 #   ./sim.sh gznogui    … Gazebo を画面なしで動かす(軽い。LiDAR と物理だけ Gazebo)
 #   ./sim.sh check      … 自動操縦の動作チェック(16 ケース)を、開いたらすぐ始める(nav も付く)。
 #                         結果はシミュレーターの「シミュレーション」タブと ~/ros2_ws/check_results/ に出る
+#   ./sim.sh check 15   … 15 番のケースだけを走らせる(3,15 のように並べてもよい。check も付く)
+#   ./sim.sh check 15 x5 … 15 番を 5 回くり返す(たまにしか失敗しないケースが直ったかを確かめる)。
+#                         x5 だけなら、16 ケース全部を 5 回
 #   (swerve / omni / fw / joy / rviz / nav / noamcl / imu / noimu / check / gz は好きな順番で組み合わせられる。
 #    例: ./sim.sh omni nav、./sim.sh omni check)
 #
@@ -47,11 +50,24 @@ for arg in "$@"; do
         imu) imu=true ;;
         noimu) imu=false ;;
         check) nav=true; export SIM_CHECK=1 ;;
+        # 動作チェックのケースの番号(15、3,15)と、くり返す回数(x5)。書いたら check も付ける
+        [0-9]* | [0-9]*,*)
+            if [[ ! "$arg" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
+                echo "ケースの番号は 15 や 3,15 のように書いてください: $arg" >&2
+                exit 1
+            fi
+            nav=true; export SIM_CHECK=1 SIM_CHECK_CASES="$arg" ;;
+        x[0-9]*)
+            if [[ ! "$arg" =~ ^x[0-9]+$ ]]; then
+                echo "くり返す回数は x5 のように書いてください: $arg" >&2
+                exit 1
+            fi
+            nav=true; export SIM_CHECK=1 SIM_CHECK_TIMES="${arg#x}" ;;
         gz) gazebo=true ;;
         gznogui) gazebo=true; gazebo_gui=false ;;
         amcl) amcl=true ;;    # 前の使い方(今はふつうに AMCL を使う)
         *)
-            echo "使い方: $0 [swerve|omni] [fw] [joy] [rviz] [nav] [noamcl] [imu|noimu] [check] [gz|gznogui]" >&2
+            echo "使い方: $0 [swerve|omni] [fw] [joy] [rviz] [nav] [noamcl] [imu|noimu] [check [15] [x5]] [gz|gznogui]" >&2
             exit 1
             ;;
     esac
