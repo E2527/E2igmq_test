@@ -11,7 +11,8 @@
                      LiDAR のばらつき / バッテリーの電圧
     ずれ           … 本当の位置(灰色の三角)と、オドメトリから見た位置のずれ
     動作チェック   … 自動操縦の 16 ケース(robot_nav の README)を自動で走らせて、合格・不合格を出す
-                     (nav_check.py。./sim.sh nav check なら、開いたらすぐ始める)
+                     (nav_check.py。./sim.sh nav check なら、開いたらすぐ始める。
+                     ./sim.sh check 15 x5 なら、15 番だけを 5 回くり返す)
     計算の重さ     … PC が重いときに、自動操縦(MPPI・AMCL)などの計算を軽くする(load_settings.py)。
                      保存して ./sim.sh を起動し直すと反映(画面の描き直しの回数だけは、すぐ反映)
 
@@ -131,6 +132,8 @@ class SimulatorWindow(rc.ConsoleWindow):
         self.pose_buttons = {}      # スタート位置の名前 → ボタン
         self.checker = nc.CheckRunner(load_route=load_saved_route)
         self.check_auto = os.environ.get('SIM_CHECK') == '1'    # ./sim.sh nav check
+        # ./sim.sh check 15 x5 のケース(SIM_CHECK_CASES)と回数(SIM_CHECK_TIMES)
+        self.check_preset, self.check_preset_error = check_preset_from_env(os.environ)
         self.nav_ready_since = None
         super().__init__(node)
         self.trail.pointPicked.connect(self.on_point_picked)
@@ -312,10 +315,15 @@ class SimulatorWindow(rc.ConsoleWindow):
         top = QHBoxLayout()
         self.check_choice = QComboBox()
         self.check_choice.setFocusPolicy(Qt.NoFocus)
-        self.check_choice.addItem('全部(1〜16)')
-        for case in nc.CASES:
-            self.check_choice.addItem(f'{case.number}. {case.name}')
+        # 選んだものごとに、走らせるケース(nc.CASES の場所)の並びを持たせる
+        self.check_choice.addItem('全部(1〜16)', list(range(len(nc.CASES))))
+        for i, case in enumerate(nc.CASES):
+            self.check_choice.addItem(f'{case.number}. {case.name}', [i])
         top.addWidget(self.check_choice, 1)
+        top.addWidget(QLabel('くり返し'))
+        self.check_times = self.spin(1, nc.MAX_TIMES, 1, 1, ' 回', decimals=0)
+        self.check_times.setToolTip('たまにしか失敗しないケースを、何回も走らせて確かめる')
+        top.addWidget(self.check_times)
         start = QPushButton('▶ チェック開始')
         start.setFocusPolicy(Qt.NoFocus)
         start.clicked.connect(self.start_check)
@@ -327,6 +335,7 @@ class SimulatorWindow(rc.ConsoleWindow):
         layout.addLayout(top)
         self.check_label = QLabel('地図の空いている場所に置き直しながら走ります。'
                                   '走っている間は、ロボットや地図をさわらないでください')
+        self.apply_check_preset()
         self.check_label.setWordWrap(True)
         self.check_bar = QProgressBar()
         self.check_bar.setRange(0, 1000)
@@ -457,14 +466,36 @@ class SimulatorWindow(rc.ConsoleWindow):
 
     def start_check(self):
         """選んだケース(または全部)の動作チェックを始める."""
-        index = self.check_choice.currentIndex()
-        cases = list(nc.CASES) if index == 0 else [nc.CASES[index - 1]]
+        picked = [nc.CASES[i] for i in self.check_choice.currentData()]
+        times = int(self.check_times.value())
+        cases = nc.repeat_cases(picked, times)
         self.check_table.setRowCount(0)
         self.route_group.stop()             # 自動の手順と一緒には走らせない
         self.checker.start(cases)
-        self.check_label.setText(f'{len(cases)} ケースを始めます')
+        self.check_label.setText(f'{len(cases)} ケースを始めます'
+                                 + (f'({len(picked)} ケースを {times} 回くり返す)'
+                                    if times > 1 else ''))
         self.node.get_logger().info('動作チェック: ' + ', '.join(str(c.number) for c in cases)
                                     + ' を始めます')
+
+    def apply_check_preset(self):
+        """./sim.sh check 15 x5 で渡されたケースと回数を、画面の選択に入れておく."""
+        if self.check_preset_error:
+            self.check_label.setText(f'⚠ ./sim.sh で渡されたケース: {self.check_preset_error}'
+                                     '(全部を走らせます)')
+        indexes, times = self.check_preset
+        self.check_times.setValue(times)
+        if indexes is None:
+            return
+        # findData は Qt の型に変えて比べるので、リストは自分で比べる
+        choices = [self.check_choice.itemData(i) for i in range(self.check_choice.count())]
+        found = choices.index(indexes) if indexes in choices else -1
+        if found < 0:       # 3,15 のように 2 つ以上なら、選択肢を 1 つ足す
+            # 9 番は 2 つあるので、同じ番号は 1 回だけ出す
+            numbers = ', '.join(dict.fromkeys(str(nc.CASES[i].number) for i in indexes))
+            self.check_choice.addItem(f'選んだケース({numbers})', indexes)
+            found = self.check_choice.count() - 1
+        self.check_choice.setCurrentIndex(found)
 
     def stop_check(self):
         """動作チェックを途中で止める."""
@@ -541,7 +572,10 @@ class SimulatorWindow(rc.ConsoleWindow):
         colors = {nc.PASS: th.GOOD, nc.FAIL: th.BAD, nc.SKIP: th.DIM}
         row = self.check_table.rowCount()
         self.check_table.insertRow(row)
-        for col, text in enumerate(result.row()):
+        cells = list(result.row())
+        if self.check_times.value() > 1:
+            cells[1] += f'({nc.attempt_numbers(self.checker.results)[-1]} 回目)'
+        for col, text in enumerate(cells):
             item = QTableWidgetItem(text)
             if col == 2:
                 item.setForeground(QColor(colors[result.result]))
@@ -600,6 +634,13 @@ def load_saved_route(name):
             return rt.load_route(f.read())
     except (OSError, rt.RouteError):
         return None
+
+
+def check_preset_from_env(env):
+    """./sim.sh check 15 x5 が渡す環境変数から ((nc.CASES の場所の並び か None, 回数), まちがい)."""
+    cases, times, error = nc.preset_from_env(env)
+    indexes = None if cases is None else [i for i, c in enumerate(nc.CASES) if c in cases]
+    return (indexes, times), error
 
 
 def save_check_report(text):

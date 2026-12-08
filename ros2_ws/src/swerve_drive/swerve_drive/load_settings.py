@@ -84,11 +84,13 @@ NAV2_PATHS = {
 # シミュレーターだけの項目の、ふだんの値(ノードの標準の値と同じ)
 SIM_DEFAULTS = {'fake_rate_hz': 100.0, 'view_fps': 30}
 
-# よく使う組み合わせ。「標準」は nav2_params.yaml にもともと入っていた値
+# よく使う組み合わせ。「標準」は nav2_params.yaml にもともと入っている値(test_load_settings.py で
+# そろっているか確かめる)。AMCL は、タイヤが滑ったときのために位置をこまめに直す代わりに、
+# 候補の数と LiDAR の点を減らしてある(robot_nav の README)ので、軽い組み合わせでも同じにする
 PRESETS = {
     '標準(なめらか・重い)': {
         'controller_frequency': 20.0, 'batch_size': 1000, 'time_steps': 56,
-        'min_particles': 300, 'max_particles': 1000, 'max_beams': 60,
+        'min_particles': 300, 'max_particles': 500, 'max_beams': 30,
         'local_publish_frequency': 2.0, 'fake_rate_hz': 100.0, 'view_fps': 30},
     'おすすめ(軽い)': {
         'controller_frequency': 20.0, 'batch_size': 500, 'time_steps': 40,

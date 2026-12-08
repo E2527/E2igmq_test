@@ -28,17 +28,17 @@ amcl:
     # オドメトリのずれの大きさ(大きいほど、オドメトリを信じない)
     alpha1: 0.2
     alpha2: 0.2
-    alpha3: 0.2
+    alpha3: 0.5                     # 前後に進むとき。タイヤが滑ってもついていけるよう、大きめにする
     alpha4: 0.2
-    alpha5: 0.2
+    alpha5: 0.5                     # 横に進むとき(alpha3 と同じ理由)
     laser_model_type: "likelihood_field"
     laser_max_range: 12.0
     laser_min_range: -1.0
     laser_likelihood_max_dist: 2.0
-    max_beams: 60
+    max_beams: 30                   # update_min_d を小さくして増えた計算を減らす
     min_particles: 300              # 位置の候補の数(多いほど正確だが重い。小さいフィールドなので少なめ)
-    max_particles: 1000
-    update_min_d: 0.1               # これだけ動いたら位置を合わせ直す [m]
+    max_particles: 500              # (max_beams と同じ理由)
+    update_min_d: 0.05              # これだけ動いたら位置を合わせ直す [m]。こまめに直すと、滑ったときのずれがたまりにくい
     update_min_a: 0.1               # [rad]
     resample_interval: 1
     pf_err: 0.05
@@ -67,7 +67,7 @@ bt_navigator:
     robot_base_frame: base_link
     odom_topic: /odom
     bt_loop_duration: 10
-    default_server_timeout: 20
+    default_server_timeout: 100     # planner などの「受け付けた」という返事を待つ [ms]。20 だと、重いとき(Pi など)に間に合わず、ゴールが失敗する
     wait_for_service_timeout: 1000
     navigators: ["navigate_to_pose", "navigate_through_poses"]
     navigate_to_pose:

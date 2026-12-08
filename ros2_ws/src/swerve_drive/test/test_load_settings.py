@@ -27,8 +27,12 @@ def test_write_changes_only_values_and_keeps_comments():
     before, after = text.split('\n'), out.split('\n')
     assert len(before) == len(after)
     changed = [(a, b) for a, b in zip(before, after) if a != b]
-    # 項目 7 つ(MPPI の batch_size と time_steps は 2 か所ずつ)+ model_dt 2 か所
-    assert len(changed) == 11
+    # 値が変わる項目の場所だけが変わる(MPPI の batch_size などは 2 か所ずつ。model_dt も 2 か所)
+    now = ls.read_nav2(text)
+    expected = sum(len(ls.NAV2_PATHS[key]) for key in ls.NAV_KEYS if light[key] != now[key])
+    if light['controller_frequency'] != now['controller_frequency']:
+        expected += len(ls.NAV2_PATHS['model_dt'])
+    assert len(changed) == expected >= 8
     for a, b in changed:
         assert a.split(':')[0] == b.split(':')[0]
         if '#' in a:
