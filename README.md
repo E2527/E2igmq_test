@@ -121,6 +121,7 @@ e2igmq_test/
 
 | ファイル | 中身 |
 |---|---|
+| [CLAUDE.md](CLAUDE.md) | Claude Code(PC に入れる Claude)が最初に読む、作業の決まり |
 | [docs/glossary.md](docs/glossary.md) | 用語集(ROS 2、Docker、STM32、制御の言葉) |
 | [docs/setup.md](docs/setup.md) | 開発環境のセットアップ(Windows + WSL / Linux)、Docker の使い方 |
 | [docs/development.md](docs/development.md) | 開発の進め方(ブランチ、PR、テスト、新しい機能の足し方) |

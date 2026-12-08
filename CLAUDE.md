@@ -1,0 +1,62 @@
+# CLAUDE.md
+
+ロボコンチームのロボット(足回り・自動操縦・STM32)のリポジトリです。Claude Code はこのファイルを最初に読みます。
+くわしいことは [README.md](README.md) と `docs/` にあります。ここには、作業するときの決まりだけを書きます。
+
+## 答え方
+
+- **日本語で、初心者にもわかるように**答える。専門用語は、最初に短い説明を付ける。
+- コマンドを頼まれたら、何をするコマンドかを一言そえる。
+
+## このリポジトリ
+
+| 場所 | 中身 |
+|---|---|
+| `ros2_ws/src/` | ROS 2(Jazzy)のパッケージ(Python)。足回りは `swerve_drive`(今は 3 輪スワーブ)、ほかに `omni_drive`、`stm_bridge`、`field_map`、`robot_nav`、`robot_gazebo` |
+| `firmware/` | STM32(Nucleo-F303K8)のプログラム(C)。設定は `motor_node_f303k8/Core/Inc/app_config.h` |
+| `docs/` | セットアップ、Raspberry Pi、困ったとき、開発の進め方など |
+| `compose.yaml` / `docker/` | Docker の設定。PC 用は `dev`、Pi 用は `drive` |
+
+足回りの寸法とギア比は `ros2_ws/src/swerve_drive/config/swerve.yaml` と `app_config.h` にある。変えるときは、設定画面(`drive_setup`)と同じ形を保つ(コメントや並びを壊さない)。
+
+## 環境
+
+- PC は Fedora、シェルは **zsh**。リポジトリは `~/e2igmq_test`。
+- ROS 2 は Docker のコンテナの中で動く。ホストからは `ros <コマンド>`(`./dev.sh` の短い名前)で、コンテナの中で実行する。
+  コンテナの中(`root@...#`)では `ros` を付けない。コンテナの中のリポジトリは `/root/ros2_ws`、`/root/firmware`。
+- Raspberry Pi は、GitHub が作ったイメージを `./docker/pi/pull-image.sh` で取ってくる([docs/raspberry_pi.md](docs/raspberry_pi.md))。
+
+## よく使うコマンド
+
+| やりたいこと | コマンド |
+|---|---|
+| シミュレーション | `./sim.sh`(`omni` / `fw` / `nav` / `check` / `rviz` / `joy` を付けられる) |
+| 実機を操縦する | `./console.sh` |
+| テストを全部(CI の amd64 と同じ) | `docker compose run --rm build` |
+| STM32 のテスト(CI の firmware と同じ) | `ros make -C /root/firmware/stm32_can/test` |
+| STM32 をビルドする | `ros make -C /root/firmware/motor_node_f303k8 APP=swerve -j4` |
+| STM32 に書き込む | `ros make -C /root/firmware/motor_node_f303k8 APP=swerve NODE_ID=1 flash` |
+| デバッグ用のログ | `ros2_ws/logs/`(見方は [ros2_ws/logs/README.md](ros2_ws/logs/README.md)) |
+
+## 決まり
+
+### git
+
+- **`main` に直接 push しない**。新しいブランチ(`名前/やること` など)で作業して、PR にする。
+- **force-push や、履歴を書き換える操作(rebase、amend したものの push)はしない**。
+- push と PR は、頼まれたときだけ。コミットの前にテストを通す。
+- パスワードやトークン、PC や Pi の IP アドレス・MAC アドレスを、コミットやドキュメントに書かない。
+
+### コード
+
+- コメントと docstring は**やさしい日本語**で、「なぜ」を書く。今のコードの書き方をまねる([docs/development.md](docs/development.md#コードに説明を書く))。
+- Python は flake8 と pep257 が CI で動く。文字列はシングルクォート、docstring は `"""…."""`(1 行目は `.` で終わる)、1 行 99 文字まで。
+  docstring を英語の小文字の言葉や `LiDAR` のような言葉で始めない(D403)。日本語から始めると安全。
+- 機能を足したら、テストと、関係する README / docs も一緒に直す。
+
+### 実機
+
+- **ロボットや STM32 が動くコマンドの前には、必ず人に確認する**(ロボットを持ち上げるなど、安全を確かめてから)。
+- スワーブのモジュールは、電源を入れたときの向きを「前」とする。STM32 を起動する前に、モジュールを手で前に向けておく。
+- `app_config.h` を変えたら、STM32 に書き込み直す。`ros2_ws/src` を変えたら、Pi のイメージも新しくする。
+- `sudo` や、ファイル・コンテナを消すコマンドは、実行する前に人に確認する。
