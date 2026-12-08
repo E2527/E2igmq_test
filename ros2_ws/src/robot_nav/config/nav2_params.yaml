@@ -103,7 +103,7 @@ controller_server:
     # ゴールにこれだけ近づいたら「着いた」
     general_goal_checker:
       plugin: "nav2_controller::SimpleGoalChecker"
-      stateful: true
+      stateful: false               # true だと、前のゴールで「位置は着いた」を覚えたまま、次のゴールですぐ「着いた」になる
       xy_goal_tolerance: 0.1        # [m]。小さすぎると、AMCL が位置を数 cm 直すたびに、ゴールのまわりでうろうろする
       yaw_goal_tolerance: 0.1       # [rad](約 6°)
 

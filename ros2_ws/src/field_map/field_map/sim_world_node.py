@@ -39,6 +39,7 @@ from tf2_msgs.msg import TFMessage
 
 from . import field as fm
 from . import sim_truth as st
+from .fast_spin import spin
 
 LATCHED = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                      durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -228,7 +229,7 @@ def main():
     rclpy.init()
     node = SimWorld()
     try:
-        rclpy.spin(node)
+        spin(node)      # 軽い待ち受け(シミュレーション用のノードだけ。fast_spin.py)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:

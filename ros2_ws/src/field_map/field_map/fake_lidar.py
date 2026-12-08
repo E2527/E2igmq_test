@@ -38,6 +38,7 @@ from std_msgs.msg import String
 from tf2_ros import Buffer, StaticTransformBroadcaster, TransformException, TransformListener
 
 from . import lidar_sim as ls
+from .fast_spin import spin
 
 MAP_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                      durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -174,7 +175,7 @@ def main():
     rclpy.init()
     node = FakeLidar()
     try:
-        rclpy.spin(node)
+        spin(node)      # 軽い待ち受け(シミュレーション用のノードだけ。fast_spin.py)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
