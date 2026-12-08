@@ -175,6 +175,7 @@ ros ros2 run field_map make_map example -o /root/ros2_ws/maps/example   # exampl
 | `field_map/field_editor.py` | フィールドエディタ(画面。PC 用) |
 | `field_map/fake_lidar.py` / `lidar_sim.py` | シミュレーション用の LiDAR(`/scan`)と、その計算 |
 | `field_map/sim_world_node.py` / `sim_truth.py` | シミュレーションの本当の位置・置き直し・`map → odom`(計算は `sim_truth.py`。テストあり) |
+| `field_map/fast_spin.py` | シミュレーションでしか動かないノード(`fake_lidar`・`sim_world_node`・`fake_imu`、`swerve_drive` の `fake_modules`、`omni_drive` の `fake_wheels`)を、軽い待ち受け(`EventsExecutor`)で回す。`rclpy.spin` より CPU が 3 分の 1 ほどになる。Jazzy ではまだ experimental なので、実機で動くノードには使わない(`test/test_fast_spin.py`) |
 | `launch/sim_world.launch.py` | シミュレーションの世界(地図 + LiDAR + 本当の位置)。`./sim.sh` が読み込む |
 | `field_map/field_io.py` | エディタの読み書き、画像の位置合わせ、画像から図形を作る計算(`test/test_field_io.py`) |
 | `fields/` | フィールドのファイル(`example.yaml` は例。本物のフィールドに合わせて書き直す) |
