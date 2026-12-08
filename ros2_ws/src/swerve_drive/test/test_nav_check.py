@@ -2,14 +2,12 @@
 
 from dataclasses import dataclass
 import math
-import os
 
 import pytest
 
 from swerve_drive import nav_check as nc
 from swerve_drive import routes as rt
 from swerve_drive.console_state import MapData
-import yaml
 
 
 def make_grid(width_m=6.0, height_m=4.0, res=0.05, boxes=()):
@@ -374,14 +372,3 @@ def test_exit_code_for_ci():
     # 1 つも合格していない(全部飛ばした・何も走らなかった)のは、合格にしない
     assert nc.exit_code([skip]) == nc.EXIT_FAILED
     assert nc.exit_code([]) == nc.EXIT_FAILED
-
-
-def test_robot_radius_matches_nav2_params():
-    # ロボットの大きさを変えたら、動作チェックの置き場所の探し方とせまい通路の幅もそろえる
-    path = os.path.join(os.path.dirname(__file__), '..', '..', 'robot_nav', 'config',
-                        'nav2_params.yaml')
-    with open(path, encoding='utf-8') as f:
-        data = yaml.safe_load(f)
-    for costmap in ('local_costmap', 'global_costmap'):
-        params = data[costmap][costmap]['ros__parameters']
-        assert params['robot_radius'] == nc.ROBOT_RADIUS

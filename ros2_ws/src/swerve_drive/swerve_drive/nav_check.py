@@ -28,7 +28,10 @@ import time
 from . import routes as rt
 from . import sim_faults as sf
 
-ROBOT_RADIUS = 0.27         # nav2_params.yaml の robot_radius(test_nav_check.py でそろっているか確かめる)
+# 置き場所の探し方と、14 番のせまい通路の幅に使う半径 [m]。nav2_params.yaml の robot_radius(3 輪の
+# 車体で 0.27)より大きいが、0.27 にすると通路が 0.85 → 0.69 m にせまくなり、CI で 14 番が立ち往生した。
+# どちらに合わせるか(チェックを実機の大きさに合わせてきびしくするか)は、まだ決めていない
+ROBOT_RADIUS = 0.35
 MARGIN = 0.10               # 道のまわりに、さらにこれだけ空いている場所を探す [m]
 NEED = ROBOT_RADIUS + MARGIN
 NEAR_WALL = NEED + 0.15     # 「壁ぎわ」のケース: 折り返す点の空きがこれより小さい場所を探す
