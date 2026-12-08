@@ -12,6 +12,8 @@
     ずれ           … 本当の位置(灰色の三角)と、オドメトリから見た位置のずれ
     動作チェック   … 自動操縦の 16 ケース(robot_nav の README)を自動で走らせて、合格・不合格を出す
                      (nav_check.py。./sim.sh nav check なら、開いたらすぐ始める)
+    計算の重さ     … PC が重いときに、自動操縦(MPPI・AMCL)などの計算を軽くする(load_settings.py)。
+                     保存して ./sim.sh を起動し直すと反映(画面の描き直しの回数だけは、すぐ反映)
 
 出すもの: /sim/teleport(置き直し)、/sim/obstacles(障害物)、/sim/faults(故障)、
           battery(バッテリーの電圧のふり。battery_monitor が見る)
@@ -26,22 +28,25 @@ import math
 import os
 import time
 
+from ament_index_python.packages import get_package_share_directory, PackageNotFoundError
 from geometry_msgs.msg import PoseStamped
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox,
                              QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView,
-                             QLabel, QProgressBar, QPushButton, QScrollArea, QTableWidget,
-                             QTableWidgetItem, QVBoxLayout, QWidget)
+                             QLabel, QMessageBox, QProgressBar, QPushButton, QScrollArea,
+                             QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import BatteryState
 from std_msgs.msg import String
 
 from . import console_theme as th
+from . import load_settings as ls
 from . import nav_check as nc
 from . import robot_console as rc
 from . import routes as rt
 from . import sim_faults as sf
+from .load_box import LoadBox
 
 # 動作チェックの結果を保存するところ(環境変数 CHECK_DIR で変えられる)
 CHECK_DIR = os.path.expanduser('~/ros2_ws/check_results')
@@ -217,6 +222,7 @@ class SimulatorWindow(rc.ConsoleWindow):
         column.addWidget(power)
         self.battery_sent = 0.0
         column.addWidget(self.make_check_group())
+        column.addWidget(self.make_load_group())
         column.addStretch(1)
 
         scroll = QScrollArea()
@@ -225,6 +231,79 @@ class SimulatorWindow(rc.ConsoleWindow):
         scroll.setFocusPolicy(Qt.NoFocus)
         tabs.addTab(scroll, 'シミュレーション')
         tabs.setCurrentWidget(scroll)
+
+    def make_load_group(self):
+        """計算の重さの部分(PC が重いときに軽くする。保存して ./sim.sh を起動し直すと反映)."""
+        group = QGroupBox('計算の重さ(PC が重いときに軽くする。保存して ./sim.sh を起動し直すと反映)')
+        layout = QVBoxLayout(group)
+        self.load_box = LoadBox(self.load_values(), sim=True)
+        layout.addWidget(self.load_box)
+        buttons = QHBoxLayout()
+        reset = QPushButton('ふだんの値にもどす(保存したものを消す)')
+        reset.clicked.connect(self.reset_load)
+        save = QPushButton('保存')
+        save.clicked.connect(self.save_load)
+        buttons.addWidget(reset)
+        buttons.addStretch(1)
+        buttons.addWidget(save)
+        layout.addLayout(buttons)
+        note = QLabel(f'保存先: {ls.sim_path()}(シミュレーションだけに使う。実機の設定は drive_setup で)')
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        return group
+
+    @staticmethod
+    def default_load_values():
+        """保存していないときの値(パッケージの nav2_params.yaml と、ノードのふだんの値)."""
+        values = dict(ls.SIM_DEFAULTS)
+        try:
+            path = os.path.join(get_package_share_directory('robot_nav'), 'config',
+                                'nav2_params.yaml')
+            with open(path, encoding='utf-8') as f:
+                values.update(ls.read_nav2(f.read()))
+        except (PackageNotFoundError, OSError, KeyError, TypeError):
+            # robot_nav がない・読めないときは、「標準」の値
+            values.update({key: value for key, value in
+                           ls.PRESETS['標準(なめらか・重い)'].items() if key in ls.NAV_KEYS})
+        return values
+
+    def load_values(self):
+        """今の設定(保存したものがあればそれ、なければふだんの値)."""
+        values = self.default_load_values()
+        values.update(ls.load_sim())
+        return values
+
+    def save_load(self):
+        """sim_load.yaml に保存する。画面の描き直しの回数は、すぐ変える."""
+        values = self.load_box.values()
+        problems = ls.check(values)
+        if problems:
+            QMessageBox.warning(self, '保存できません', '\n'.join(problems))
+            return
+        path = ls.sim_path()
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(ls.dump_sim(values))
+        except OSError as e:
+            QMessageBox.critical(self, '保存できませんでした', str(e))
+            return
+        self.view_timer.setInterval(int(1000 / values['view_fps']))
+        QMessageBox.information(self, '保存しました',
+                                f'{path} に保存しました。\n'
+                                '自動操縦などの計算は、./sim.sh を起動し直すと反映されます'
+                                '(画面の描き直しの回数は、もう変わっています)。')
+
+    def reset_load(self):
+        """保存したものを消して、ふだんの値にもどす."""
+        path = ls.sim_path()
+        if os.path.isfile(path):
+            os.remove(path)
+        values = self.default_load_values()
+        self.load_box.set_values(values)
+        self.view_timer.setInterval(int(1000 / values['view_fps']))
+        QMessageBox.information(self, 'もどしました',
+                                'ふだんの値にもどしました(./sim.sh を起動し直すと反映)。')
 
     def make_check_group(self):
         """動作チェックの部分(ケースの選択・進み具合・結果の表)を作る."""

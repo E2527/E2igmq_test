@@ -137,6 +137,8 @@ class ConsoleNode(Node):
         self.angular_speed = p('angular_speed', 1.5).value      # Q / E の速さ [rad/s]
         self.turbo_scale = p('turbo_scale', 2.0).value          # Shift で何倍にするか
         self.rate_hz = p('rate_hz', 20.0).value                 # /cmd_vel を出す回数 [回/秒]
+        # 画面を描き直す回数 [回/秒]。PC が重いときは減らす(シミュレーターの「計算の重さ」で変えられる)
+        self.view_fps = max(1, p('view_fps', 30).value)
         self.max_linear = p('max_linear', 1.0).value            # バーの端の速さ [m/s]
         self.max_angular = p('max_angular', 3.0).value          # [rad/s]
         self.state = cs.ConsoleState()
@@ -758,7 +760,7 @@ class ConsoleWindow(QMainWindow):
 
         self.view_timer = QTimer(self)
         self.view_timer.timeout.connect(self.refresh)
-        self.view_timer.start(33)
+        self.view_timer.start(int(1000 / node.view_fps))
         self.key_timer = QTimer(self)
         self.key_timer.timeout.connect(self.send_keys)
         self.key_timer.start(int(1000 / node.rate_hz))

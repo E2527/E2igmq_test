@@ -3,10 +3,12 @@
 
     ros2 run swerve_drive drive_setup        # dev コンテナの中で(ホストからは ros ros2 run ...)
 
-「保存」を押すと、次の 2 つのファイルの値だけを書き換える(コメントやほかの行はそのまま):
+「保存」を押すと、次の 3 つのファイルの値だけを書き換える(コメントやほかの行はそのまま):
     firmware/motor_node_f303k8/Core/Inc/app_config.h … STM32(エンコーダのカウント数、ギア比、モーターの上限)
     ros2_ws/src/swerve_drive/config/swerve.yaml       … Pi(モジュールの数と位置・ID、タイヤの半径、速さの上限、
                                                         IMU を使うか)
+    ros2_ws/src/robot_nav/config/nav2_params.yaml     … 自動操縦の計算の重さ(MPPI・AMCL。load_settings.py)。
+                                                        自動操縦を動かす機械(今は PC)が重いときに軽くする
 
 モジュールの数(2・3・4・6 個)や間隔を変えると、下の表(名前・ID・位置)がすぐ作り直される。
 表は直接書き換えてもよい(行を足す・消すこともできる)ので、ほかの並べ方にもできる。
@@ -24,13 +26,16 @@ import sys
 
 from PyQt5.QtWidgets import (QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout,
                              QGroupBox, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
-                             QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout,
-                             QWidget)
+                             QPushButton, QScrollArea, QSpinBox, QTableWidget, QTableWidgetItem,
+                             QVBoxLayout, QWidget)
 
+from . import load_settings as ls
 from . import setup_files as sf
+from .load_box import LoadBox
 
 DEFAULT_APP_CONFIG = '/root/firmware/motor_node_f303k8/Core/Inc/app_config.h'
 DEFAULT_SWERVE_YAML = '/root/ros2_ws/src/swerve_drive/config/swerve.yaml'
+DEFAULT_NAV2_PARAMS = '/root/ros2_ws/src/robot_nav/config/nav2_params.yaml'
 
 
 def spin_box(value, low, high, decimals, step, suffix=''):
@@ -46,18 +51,28 @@ def spin_box(value, low, high, decimals, step, suffix=''):
 
 class SetupWindow(QWidget):
 
-    def __init__(self, app_config, swerve_yaml):
+    def __init__(self, app_config, swerve_yaml, nav2_params=None):
         super().__init__()
         self.app_config = app_config
         self.swerve_yaml = swerve_yaml
+        self.nav2_params = nav2_params      # None なら、自動操縦の計算の重さは出さない
         self.setWindowTitle('ギア比と寸法の設定')
         self.custom = False         # 表を自分で書き換えたか
         self.load()
 
-        layout = QVBoxLayout(self)
+        # 項目が多いので、ノート PC の画面にも入るように、スクロールできるようにする(ボタンは下に固定)
+        outer = QVBoxLayout(self)
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(page)
+        outer.addWidget(scroll)
         layout.addWidget(self.make_firmware_group())
         layout.addWidget(self.make_robot_group())
         layout.addWidget(self.make_result_group())
+        if self.nav2_params:
+            layout.addWidget(self.make_load_group())
         buttons = QHBoxLayout()
         reload_button = QPushButton('ファイルから読み直す')
         reload_button.clicked.connect(self.reload)
@@ -67,7 +82,7 @@ class SetupWindow(QWidget):
         buttons.addWidget(reload_button)
         buttons.addStretch(1)
         buttons.addWidget(save_button)
-        layout.addLayout(buttons)
+        outer.addLayout(buttons)
         for box in self.findChildren((QDoubleSpinBox, QSpinBox)):
             box.valueChanged.connect(self.update_result)
         self.fill_table(self.pi['module_names'], self.pi['device_ids'], self.pi['module_x'],
@@ -80,6 +95,10 @@ class SetupWindow(QWidget):
             self.fw = sf.read_defines(f.read())
         with open(self.swerve_yaml, encoding='utf-8') as f:
             self.pi = sf.read_yaml_values(f.read())
+        self.nav = {}
+        if self.nav2_params:
+            with open(self.nav2_params, encoding='utf-8') as f:
+                self.nav = ls.read_nav2(f.read())
 
     def reload(self):
         self.load()
@@ -94,6 +113,8 @@ class SetupWindow(QWidget):
         self.width.setValue(width * 1000)
         self.radius.setValue(self.pi['wheel_radius'] * 1000)
         self.use_imu.setChecked(bool(self.pi['use_imu']))
+        if self.nav2_params:
+            self.load_box.set_values(self.nav)
         index = self.count.findData(len(self.pi['module_names']))
         if index >= 0:
             self.count.blockSignals(True)
@@ -199,9 +220,17 @@ class SetupWindow(QWidget):
               'wheel_radius': self.radius.value() / 1000,
               'max_wheel_speed': round(self.max_wheel(), 2),
               'use_imu': self.use_imu.isChecked()}
+        files = [(self.app_config, sf.write_defines, fw),
+                 (self.swerve_yaml, sf.write_yaml_values, pi)]
+        if self.nav2_params:
+            nav = self.load_box.values()
+            problems = ls.check(nav)
+            if problems:
+                QMessageBox.warning(self, '保存できません', '\n'.join(problems))
+                return
+            files.append((self.nav2_params, ls.write_nav2, nav))
         try:
-            for path, writer, values in ((self.app_config, sf.write_defines, fw),
-                                         (self.swerve_yaml, sf.write_yaml_values, pi)):
+            for path, writer, values in files:
                 with open(path, encoding='utf-8') as f:
                     text = writer(f.read(), values)
                 with open(path, 'w', encoding='utf-8') as f:
@@ -211,11 +240,13 @@ class SetupWindow(QWidget):
             return
         QMessageBox.information(
             self, '保存しました',
-            f'{self.app_config}\n{self.swerve_yaml}\nを書き換えました'
+            '\n'.join(path for path, _, _ in files) + '\nを書き換えました'
             f'(モジュール {len(names)} 個: {", ".join(names)})。\n\n'
             f'・STM32: モジュールごとに書き込み直す(make APP=swerve NODE_ID=… flash。'
             f'NODE_ID は {", ".join(str(i) for i in ids)})\n'
-            '・Pi / PC: 起動し直す(./sim.sh fw なら、起動し直すだけで両方反映)')
+            '・Pi / PC: 起動し直す(./sim.sh fw なら、起動し直すだけで両方反映)'
+            + ('\n・自動操縦の計算の重さ: 自動操縦を動かす機械で起動し直す(Pi で動かすときは、'
+               'Pi のイメージも作り直す)' if self.nav2_params else ''))
 
     # ---- 画面 ----
 
@@ -314,6 +345,17 @@ class SetupWindow(QWidget):
         form.addRow('その場で回る最高の速さ', self.result_turn)
         return group
 
+    def make_load_group(self):
+        group = QGroupBox('自動操縦の計算の重さ(nav2_params.yaml。重いときは小さく)')
+        layout = QVBoxLayout(group)
+        self.load_box = LoadBox(self.nav)
+        layout.addWidget(self.load_box)
+        note = QLabel('シミュレーターだけ軽くしたいときは、シミュレーターの「シミュレーション」タブの'
+                      '「計算の重さ」で変える(こちらはロボットの設定。シミュレーションのふだんの値にもなる)')
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        return group
+
     def max_wheel(self):
         return sf.max_wheel_speed(self.motor_max.value(), self.wheel.value())
 
@@ -348,13 +390,19 @@ def main():
     parser = argparse.ArgumentParser(description='ギア比と寸法の設定画面')
     parser.add_argument('--app-config', default=DEFAULT_APP_CONFIG)
     parser.add_argument('--swerve-yaml', default=DEFAULT_SWERVE_YAML)
+    parser.add_argument('--nav2-params', default=DEFAULT_NAV2_PARAMS,
+                        help='自動操縦の設定(見つからなければ、計算の重さの項目は出さない)')
     args, _ = parser.parse_known_args()     # ros2 run が付ける引数は無視する
     for path in (args.app_config, args.swerve_yaml):
         if not os.path.exists(path):
             sys.exit(f'{path} が見つかりません(dev コンテナの中で動かすか、--app-config / '
                      '--swerve-yaml で場所を指定してください)')
     app = QApplication(sys.argv[:1])
-    window = SetupWindow(args.app_config, args.swerve_yaml)
+    nav2_params = args.nav2_params if os.path.exists(args.nav2_params) else None
+    window = SetupWindow(args.app_config, args.swerve_yaml, nav2_params)
+    # 画面に入る高さで開く(入りきらない分はスクロール)
+    available = app.primaryScreen().availableGeometry()
+    window.resize(min(1000, available.width()), min(1400, available.height() - 60))
     window.show()
     app.exec_()
 

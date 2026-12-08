@@ -21,6 +21,7 @@
 #                         結果はシミュレーターの「シミュレーション」タブと ~/ros2_ws/check_results/ に出る
 #   (swerve / omni / fw / joy / rviz / nav / noamcl / imu / noimu / check / gz は好きな順番で組み合わせられる。
 #    例: ./sim.sh omni nav、./sim.sh omni check)
+#   重いときは、シミュレーターの「シミュレーション」タブの「計算の重さ」で軽くして、起動し直す
 #
 # 起動する前に、変わったところだけ colcon build する(数秒)。Ctrl+C で全部止まる。
 # ホストからはリポジトリの一番上の ./sim.sh(中でこれを呼ぶ)を使う。
