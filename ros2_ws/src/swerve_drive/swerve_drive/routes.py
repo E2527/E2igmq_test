@@ -47,6 +47,11 @@ class Route:
 
 # ---- 読み書き ----
 
+def points_are_finite(points):
+    """経由地点 [(x, y, 向き)] が、全部ふつうの数(nan・inf でない)なら True."""
+    return all(math.isfinite(v) for point in points for v in point)
+
+
 def _step_from_yaml(item):
     """ファイルの 1 つのやること(go / wait / signal)を読む。おかしければ RouteError."""
     kind = item.get('type')
@@ -55,9 +60,15 @@ def _step_from_yaml(item):
                   for p in item['points']]
         if not points:
             raise RouteError('go の points が空です')
+        if not points_are_finite(points):
+            # nan や inf のゴールを Nav2 に送ると、planner_server が落ちて自動操縦が全部止まる
+            raise RouteError('go の points に、数でない値(nan / inf)があります')
         return {'type': GO, 'points': points}
     if kind == WAIT:
         seconds = float(item['seconds'])
+        if not math.isfinite(seconds):
+            # nan は「マイナスか」の確かめをすり抜けて、いつまでも待ってしまう
+            raise RouteError('wait の seconds が、数でない値(nan / inf)です')
         if seconds < 0:
             raise RouteError('wait の seconds はマイナスにできません')
         return {'type': WAIT, 'seconds': seconds}

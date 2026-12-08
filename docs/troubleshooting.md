@@ -26,6 +26,7 @@
 | `ros2 topic pub` や `--ros-args` でエラー | 書き方の間違い → パラメータは `-p 名前:=値`(`:` ではなく `:=`)。メッセージは `"{data: [0.5, 1.0]}"` のように `"` で囲む |
 | コマンドの頭に `^[[200~` が付く | 貼り付けのときの変な文字 → 消して打ち直す、または 1 行ずつ貼る |
 | シミュレーションでロボットが動かない | コンソールのウィンドウをクリックしてから W A S D。コンソールの「停止」が押されていないか |
+| 自動操縦のゴールが全部断られる(ログに `Action server is inactive`) | Nav2 の部品が落ちて、起動し直している途中 → 20〜30 秒待つ。ログで `process has died` の少し前に何をしたかを見る([robot_nav の README](../ros2_ws/src/robot_nav/README.md#しくみ)) |
 | PC と Pi でトピックが見えない | `.env` の `ROS_DOMAIN_ID` が両方で同じか、同じ Wi-Fi か、Fedora のファイアウォール([setup.md](setup.md#b-linuxfedoraubuntu-など)) |
 
 ## USB・STM32

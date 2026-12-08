@@ -513,6 +513,9 @@ class ConsoleNode(Node):
             return '自動操縦(Nav2)が起動していません'
         if snap.stopped:
             return '停止中です。「再開」を押してから送ってください'
+        if not routes.points_are_finite(points):
+            # nan・inf のゴールは、Nav2 の planner_server を落とす(自動操縦が全部止まる)ので送らない
+            return '経由地点に、数でない値(nan / inf)があります。手順のファイルを確かめてください'
         problems = self.route_problems(points, snap)
         if problems:
             return '\n'.join(text for _index, text in problems)
