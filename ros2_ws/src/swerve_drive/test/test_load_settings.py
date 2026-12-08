@@ -43,7 +43,7 @@ def test_write_sets_model_dt_from_frequency_in_both_controllers():
     data = yaml.safe_load(ls.write_nav2(nav2_text(), ls.PRESETS['もっと軽く(古い PC)']))
     params = data['controller_server']['ros__parameters']
     for name in ('FollowPath', 'FollowPathTurning'):
-        assert params[name]['model_dt'] == pytest.approx(0.067)
+        assert abs(params[name]['model_dt'] - 1.0 / 15.0) < ls.MPPI_DT_EPS
         assert params[name]['batch_size'] == 400
     assert isinstance(params['controller_frequency'], float)   # Nav2 は型にきびしい
     costmap = data['local_costmap']['local_costmap']['ros__parameters']
@@ -95,3 +95,13 @@ def test_sim_nav2_params_makes_a_copy_only_when_saved(tmp_path):
     with open(path, encoding='utf-8') as f:
         assert ls.read_nav2(f.read())['batch_size'] == 500
     assert ls.read_nav2(nav2_text())['batch_size'] == 1000      # 元のファイルは変えない
+
+
+def test_model_dt_matches_controller_period_for_mppi():
+    # MPPI は、計算の間隔との差が 1e-6 秒より小さくないと、使い回しを切って警告を出す
+    # (前は 15 Hz で 0.067 になっていた)。選べる回数(0.5 Hz きざみ)の全部で確かめる
+    item = next(i for i in ls.NAV_ITEMS if i.key == 'controller_frequency')
+    hz = item.low
+    while hz <= item.high:
+        assert abs(ls.model_dt(hz) - 1.0 / hz) < ls.MPPI_DT_EPS, hz
+        hz += 0.5

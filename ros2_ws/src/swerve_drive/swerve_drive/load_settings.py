@@ -106,9 +106,20 @@ NAV_KEYS = [item.key for item in NAV_ITEMS]
 SIM_KEYS = [item.key for item in SIM_ITEMS]
 
 
+# MPPI が「計算の間隔と model_dt が同じ」とみなす差 [s](nav2_mppi_controller の optimizer.cpp)
+MPPI_DT_EPS = 1e-6
+
+
 def model_dt(controller_frequency):
-    """MPPI の 1 段の時間 [s](速さを計算する間隔と同じにする)."""
-    return round(1.0 / controller_frequency, 3)
+    """
+    MPPI の 1 段の時間 [s](速さを計算する間隔と同じにする).
+
+    MPPI は、間隔との差が MPPI_DT_EPS より小さいときだけ、前の計算の結果をずらして使い回す
+    (なめらかになる)。15 Hz の 1 / 15 = 0.0666… を小数 3 けたに丸めると 0.067 になって
+    少し長くなり、使い回しが切れて警告が出ていたので、6 けたまで残す(差は 0.0000005 以下)。
+    丸めて短くするのはだめ(間隔のほうが長いと、MPPI は例外を出して起動しない)。
+    """
+    return round(1.0 / controller_frequency, 6)
 
 
 def lookahead_s(values):
