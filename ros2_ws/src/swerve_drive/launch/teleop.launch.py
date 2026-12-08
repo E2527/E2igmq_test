@@ -26,7 +26,7 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, Shutdown
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
@@ -40,6 +40,10 @@ def generate_launch_description():
     """起動のときの引数と、起動するもの(ノード・読み込むファイル)の一覧を作る."""
     share = get_package_share_directory('swerve_drive')
     joy_config = os.path.join(share, 'config', 'joy.yaml')
+    # ./sim.sh check headless / exit: 動作チェックが終わってシミュレーターが閉じたら、全部止める
+    # (CI で ros2 launch が終わるように。ふだんは、シミュレーターを閉じてもほかは動いたまま)
+    sim_exit = [Shutdown(reason='動作チェックが終わった')] \
+        if os.environ.get('SIM_CHECK_EXIT') == '1' else None
     return LaunchDescription([
         DeclareLaunchArgument('console', default_value='true'),
         DeclareLaunchArgument('joy', default_value='true'),
@@ -58,7 +62,7 @@ def generate_launch_description():
         # シミュレーター(ロボットコンソール + シミュレーションを操る機能)。sim のとき
         # 画面を描き直す回数は、シミュレーターの「計算の重さ」で変えられる(sim_load.yaml)
         Node(package='swerve_drive', executable='simulator', name='simulator',
-             parameters=sim_node_params('simulator'),
+             parameters=sim_node_params('simulator'), on_exit=sim_exit,
              condition=IfCondition(PythonExpression([
                  "'", LaunchConfiguration('console'), "' == 'true' and '",
                  LaunchConfiguration('simulator'), "' == 'true'"]))),

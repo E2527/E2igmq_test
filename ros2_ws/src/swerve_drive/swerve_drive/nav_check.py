@@ -866,6 +866,19 @@ def attempt_numbers(results):
     return attempts
 
 
+# ./sim.sh check headless(CI)で、シミュレーターが閉じるときの終了コード
+EXIT_PASSED = 0             # 全部合格(飛ばしたものはあってよい)
+EXIT_FAILED = 1             # 不合格がある / 途中で止まった
+EXIT_NOT_STARTED = 2        # 自動操縦の準備ができず、チェックを始められなかった
+
+
+def exit_code(results):
+    """チェックの結果から、シミュレーターの終了コード(CI がこれで合否を決める)."""
+    if not results or not any(r.result == PASS for r in results):
+        return EXIT_FAILED      # 1 つも合格していない(全部飛ばした・途中で止めた)
+    return EXIT_FAILED if any(r.result == FAIL for r in results) else EXIT_PASSED
+
+
 def summary(results):
     """全部の結果を 1 行にまとめる(合格・不合格・飛ばしたの数)."""
     counts = {k: sum(1 for r in results if r.result == k) for k in (PASS, FAIL, SKIP)}

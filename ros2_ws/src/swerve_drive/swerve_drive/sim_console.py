@@ -31,9 +31,9 @@ import time
 
 from ament_index_python.packages import get_package_share_directory, PackageNotFoundError
 from geometry_msgs.msg import PoseStamped
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QColor
-from PyQt5.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox,
+from PyQt5.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox,
                              QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView,
                              QLabel, QMessageBox, QProgressBar, QPushButton, QScrollArea,
                              QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
@@ -52,6 +52,9 @@ from .load_box import LoadBox
 # 動作チェックの結果を保存するところ(環境変数 CHECK_DIR で変えられる)
 CHECK_DIR = os.path.expanduser('~/ros2_ws/check_results')
 CHECK_AUTO_DELAY_S = 5.0    # ./sim.sh nav check: 自動操縦が起動してから、これだけ待って始める
+# ./sim.sh check headless: これだけ待っても自動操縦の準備ができなければ、あきらめて閉じる [s]
+# (CI で、いつまでも終わらないのを防ぐ。ふつうは 20 秒くらいで準備ができる)
+CHECK_START_TIMEOUT_S = 180.0
 # バッテリーの電圧のふりの初めの値 [V](LiPo 6S を 1 セル 4.0 V まで使ったくらい)
 BATTERY_START_V = 24.0
 LATCHED = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
@@ -132,6 +135,9 @@ class SimulatorWindow(rc.ConsoleWindow):
         self.pose_buttons = {}      # スタート位置の名前 → ボタン
         self.checker = nc.CheckRunner(load_route=load_saved_route)
         self.check_auto = os.environ.get('SIM_CHECK') == '1'    # ./sim.sh nav check
+        # ./sim.sh check headless / exit: チェックが終わったら閉じて、合否を終了コードで返す(CI 用)
+        self.check_exit = os.environ.get('SIM_CHECK_EXIT') == '1'
+        self.opened_at = time.monotonic()
         # ./sim.sh check 15 x5 のケース(SIM_CHECK_CASES)と回数(SIM_CHECK_TIMES)
         self.check_preset, self.check_preset_error = check_preset_from_env(os.environ)
         self.nav_ready_since = None
@@ -524,6 +530,12 @@ class SimulatorWindow(rc.ConsoleWindow):
             if waited > CHECK_AUTO_DELAY_S:
                 self.check_auto = False
                 self.start_check()
+            elif self.check_exit and now - self.opened_at > CHECK_START_TIMEOUT_S:
+                self.check_auto = False
+                self.node.get_logger().error(
+                    f'動作チェック: {CHECK_START_TIMEOUT_S:.0f} 秒待っても自動操縦の準備が'
+                    'できないので、始めずに閉じます')
+                self.quit_after_check(nc.EXIT_NOT_STARTED)
         if not self.checker.active:
             return
         team, start, axis = self.check_team(snap)
@@ -604,6 +616,14 @@ class SimulatorWindow(rc.ConsoleWindow):
         self.check_label.setText(text + (f'\n結果を保存しました: {saved}' if saved else ''))
         self.node.get_logger().info(f'動作チェック: {text}')
         self.show_check_progress(time.monotonic())
+        if self.check_exit:
+            self.quit_after_check(nc.exit_code(self.checker.results))
+
+    def quit_after_check(self, code):
+        """./sim.sh check headless / exit: 少し待って(ログを書き終えてから)、終了コードを付けて閉じる."""
+        self.check_exit = False     # 2 回閉じない
+        self.node.get_logger().info(f'動作チェック: 閉じます(終了コード {code})')
+        QTimer.singleShot(1000, lambda: QApplication.instance().exit(code))
 
     # ---- 表示 ----
 
@@ -662,7 +682,7 @@ def save_check_report(text):
 
 def main():
     """シミュレーターを起動する(ロボットコンソールに、シミュレーション用の部品を足したもの)."""
-    rc.main(SimulatorNode, SimulatorWindow)
+    return rc.main(SimulatorNode, SimulatorWindow)
 
 
 if __name__ == '__main__':

@@ -27,13 +27,14 @@ push したら GitHub で **Pull Request(PR)** を作ります。
 
 ## CI(自動テスト)で何をしているか
 
-`.github/workflows/docker-ros2.yml` で、push と PR のたびに次の 3 つが動きます。
+`.github/workflows/docker-ros2.yml` で、push と PR のたびに次の 4 つが動きます。
 
 | ジョブ | やること | 手元で同じことをするには |
 |---|---|---|
 | amd64 | PC 用のイメージを作り、`colcon build` と `colcon test`(ROS 2 のテストとコードの書き方チェック) | `docker compose run --rm build` |
 | firmware | STM32 のコードを PC でテストし、全部の組み合わせ(`APP=` / `LINK=uart` など)でビルドする | `ros make -C /root/firmware/stm32_can/test` |
 | arm64 | Pi 用のイメージが作れるか確かめる | (重いので CI に任せてよい) |
+| simcheck | 自動操縦の動作チェック(16 ケース)を、スワーブとオムニのシミュレーターで画面なしで走らせる(計算の重さは「おすすめ(軽い)」)。結果とログは、Actions の画面の「Artifacts」から取り出せる。CI の機械で安定するか見ている間は、不合格でも赤 ❌ にしない(`continue-on-error`)ので、結果は自分でのぞく | `docker compose run --rm simcheck`(10 分くらい。オムニは後ろに `/root/ros2_ws/ci_sim_check.sh omni`) |
 
 ### Python の書き方のルール(CI で止まりやすいところ)
 

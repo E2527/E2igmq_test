@@ -60,6 +60,18 @@ services:
     command: >
       bash -c "colcon build --symlink-install && colcon test && colcon test-result --verbose"
 
+  # 自動操縦の動作チェック(16 ケース)を画面なしで走らせて終了する(CI や確認用。ros2_ws/ci_sim_check.sh)
+  #   docker compose run --rm simcheck                                   … スワーブ
+  #   docker compose run --rm simcheck /root/ros2_ws/ci_sim_check.sh omni … オムニ
+  # ROS の通信はコンテナの中だけ(LOCALHOST)で、番号も変えるので、実機には届かない
+  simcheck:
+    extends: dev
+    container_name: ros_simcheck
+    restart: "no"
+    environment:
+      CI_SIM_PRESET: ${CI_SIM_PRESET:-}   # 計算の重さの組み合わせ(空なら標準)
+    command: /root/ros2_ws/ci_sim_check.sh
+
   # 実機(Pi 5 / Pi 400)用: ビルド済みの軽量イメージ(GUI・コンパイラなし、ubuntu ユーザーで動く)
   runtime:
     build:

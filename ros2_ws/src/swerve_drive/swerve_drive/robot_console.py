@@ -1292,6 +1292,11 @@ def spin(node):
         rclpy.spin(node)
     except ExternalShutdownException:   # 終了するとき
         pass
+    except Exception:
+        # 画面を閉じて rclpy を止めたのと、待ち受けの準備が重なると RCLError になる(害はない)。
+        # 止めたあとのものだけ無視して、動いている間のまちがいは今までどおり出す
+        if rclpy.ok():
+            raise
 
 
 def main(node_class=None, window_class=None):
@@ -1306,11 +1311,12 @@ def main(node_class=None, window_class=None):
     thread = threading.Thread(target=spin, args=(node,), daemon=True)
     thread.start()
     window.show()
-    app.exec_()
+    code = app.exec_()      # シミュレーターの ./sim.sh check headless は、合否をここで返す
     node.publish_keys(set(), False)     # 走っている途中で閉じたときは、止める
     rclpy.try_shutdown()
     thread.join(timeout=1.0)
     node.destroy_node()
+    return code
 
 
 if __name__ == '__main__':

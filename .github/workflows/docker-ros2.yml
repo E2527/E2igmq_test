@@ -17,6 +17,35 @@ jobs:
       - name: colcon build & test
         run: docker compose run --rm build
 
+  # 自動操縦の動作チェック(16 ケース)を、シミュレーターで画面なしで走らせる(ros2_ws/ci_sim_check.sh)。
+  # CI の機械は PC より遅いので、計算の重さは「おすすめ(軽い)」にする。
+  # CI の機械で安定して合格するか見ている間は、不合格でも PR を止めない(continue-on-error)
+  simcheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        drive: [swerve, omni]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build dev image
+        run: docker compose build dev
+      - name: Navigation check (${{ matrix.drive }})
+        env:
+          CI_SIM_PRESET: おすすめ(軽い)
+        run: docker compose run --rm simcheck /root/ros2_ws/ci_sim_check.sh ${{ matrix.drive }}
+      - name: Upload results and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simcheck-${{ matrix.drive }}
+          path: |
+            ros2_ws/check_results/ci/
+            ros2_ws/logs/sim_*.log
+          if-no-files-found: ignore
+
   # STM32 側のコードを PC 用にビルドしてテストする(HAL の代わりの hal_stub を使う)
   firmware:
     runs-on: ubuntu-24.04
