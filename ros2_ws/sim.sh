@@ -22,6 +22,8 @@
 #   ./sim.sh check 15   … 15 番のケースだけを走らせる(3,15 のように並べてもよい。check も付く)
 #   ./sim.sh check 15 x5 … 15 番を 5 回くり返す(たまにしか失敗しないケースが直ったかを確かめる)。
 #                         x5 だけなら、16 ケース全部を 5 回
+#   ./sim.sh check exit … 終わったらシミュレーターを閉じて、全部止める(合否は終了コード。0 = 全部合格)
+#   ./sim.sh check headless … 画面を出さずに走らせて、終わったら閉じる(CI 用。ci_sim_check.sh が使う)
 #   (swerve / omni / fw / joy / rviz / nav / noamcl / imu / noimu / check / gz は好きな順番で組み合わせられる。
 #    例: ./sim.sh omni nav、./sim.sh omni check)
 #   重いときは、シミュレーターの「シミュレーション」タブの「計算の重さ」で軽くして、起動し直す
@@ -51,6 +53,9 @@ for arg in "$@"; do
         imu) imu=true ;;
         noimu) imu=false ;;
         check) nav=true; export SIM_CHECK=1 ;;
+        # 終わったら閉じる(exit)/ 画面を出さない(headless。Qt を画面なしの offscreen で描く)
+        exit) nav=true; export SIM_CHECK=1 SIM_CHECK_EXIT=1 ;;
+        headless) nav=true; export SIM_CHECK=1 SIM_CHECK_EXIT=1 QT_QPA_PLATFORM=offscreen ;;
         # 動作チェックのケースの番号(15、3,15)と、くり返す回数(x5)。書いたら check も付ける
         [0-9]* | [0-9]*,*)
             if [[ ! "$arg" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
@@ -68,7 +73,7 @@ for arg in "$@"; do
         gznogui) gazebo=true; gazebo_gui=false ;;
         amcl) amcl=true ;;    # 前の使い方(今はふつうに AMCL を使う)
         *)
-            echo "使い方: $0 [swerve|omni] [fw] [joy] [rviz] [nav] [noamcl] [imu|noimu] [check [15] [x5]] [gz|gznogui]" >&2
+            echo "使い方: $0 [swerve|omni] [fw] [joy] [rviz] [nav] [noamcl] [imu|noimu] [check [15] [x5] [exit|headless]] [gz|gznogui]" >&2
             exit 1
             ;;
     esac

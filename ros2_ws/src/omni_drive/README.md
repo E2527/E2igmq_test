@@ -14,7 +14,7 @@
                                 (vx, vy, ω)    │        stm2/command [モーター1, モーター2] ─▶            ─▶ STM32 (ID 2)
                                                │                                [rad/s]
               /odom、TF(odom → base_link) ◀──┴── stm1/state、stm2/state [実際の速さ 2 個]
-              /omni/markers(rviz2 の矢印)
+              /omni/markers(rviz2 の矢印。10 Hz)
 ```
 
 ## ファイル

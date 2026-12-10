@@ -361,3 +361,14 @@ def test_report_text_shows_attempts_and_repeat_summary():
     # 1 回ずつなら、まとめも「何回目」も出さない(今までと同じ形)
     once = nc.report_text(results[:1], 'swerve', stamp='2026-01-01 00:00:00')
     assert 'まとめ' not in once and '回目' not in once
+
+
+def test_exit_code_for_ci():
+    ok = nc.CaseResult(1, 'a', nc.PASS)
+    ng = nc.CaseResult(3, 'b', nc.FAIL, '行ったり来たり')
+    skip = nc.CaseResult(2, 'c', nc.SKIP, '手順がありません')
+    assert nc.exit_code([ok, skip]) == nc.EXIT_PASSED       # 飛ばしたものはあってよい
+    assert nc.exit_code([ok, ng]) == nc.EXIT_FAILED
+    # 1 つも合格していない(全部飛ばした・何も走らなかった)のは、合格にしない
+    assert nc.exit_code([skip]) == nc.EXIT_FAILED
+    assert nc.exit_code([]) == nc.EXIT_FAILED

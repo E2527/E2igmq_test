@@ -73,6 +73,7 @@ git pull origin main      # 最新にする
 | 自動操縦(Nav2)も起動する。「自動操縦」タブで地図をクリックして走らせる | `./sim.sh nav` |
 | 自動操縦の動作チェック(16 ケース)を自動で走らせて合否を出す | `./sim.sh check`(5〜10 分) |
 | 動作チェックの決まったケースだけを、何回かくり返す(例: 15 番を 5 回) | `./sim.sh check 15 x5` |
+| 動作チェックを画面なしで走らせて、合否だけ知る(CI と同じ) | `docker compose run --rm simcheck` |
 | IMU(ジャイロ)をオドメトリと合わせて試す | `./sim.sh imu` |
 | 物理と LiDAR を Gazebo にまかせる(重い。Gazebo が入っているときだけ) | `./sim.sh gz`(画面なしは `./sim.sh gznogui`) |
 | 実機を PC から操縦する(ロボットコンソール) | `./console.sh` |

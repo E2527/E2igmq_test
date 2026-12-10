@@ -28,7 +28,10 @@ import time
 from . import routes as rt
 from . import sim_faults as sf
 
-ROBOT_RADIUS = 0.35         # nav2_params.yaml の robot_radius
+# 置き場所の探し方と、14 番のせまい通路の幅に使う半径 [m]。nav2_params.yaml の robot_radius(3 輪の
+# 車体で 0.27)より大きいが、0.27 にすると通路が 0.85 → 0.69 m にせまくなり、CI で 14 番が立ち往生した。
+# どちらに合わせるか(チェックを実機の大きさに合わせてきびしくするか)は、まだ決めていない
+ROBOT_RADIUS = 0.35
 MARGIN = 0.10               # 道のまわりに、さらにこれだけ空いている場所を探す [m]
 NEED = ROBOT_RADIUS + MARGIN
 NEAR_WALL = NEED + 0.15     # 「壁ぎわ」のケース: 折り返す点の空きがこれより小さい場所を探す
@@ -864,6 +867,19 @@ def attempt_numbers(results):
         seen[key] = seen.get(key, 0) + 1
         attempts.append(seen[key])
     return attempts
+
+
+# ./sim.sh check headless(CI)で、シミュレーターが閉じるときの終了コード
+EXIT_PASSED = 0             # 全部合格(飛ばしたものはあってよい)
+EXIT_FAILED = 1             # 不合格がある / 途中で止まった
+EXIT_NOT_STARTED = 2        # 自動操縦の準備ができず、チェックを始められなかった
+
+
+def exit_code(results):
+    """チェックの結果から、シミュレーターの終了コード(CI がこれで合否を決める)."""
+    if not results or not any(r.result == PASS for r in results):
+        return EXIT_FAILED      # 1 つも合格していない(全部飛ばした・途中で止めた)
+    return EXIT_FAILED if any(r.result == FAIL for r in results) else EXIT_PASSED
 
 
 def summary(results):
