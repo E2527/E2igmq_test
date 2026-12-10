@@ -22,6 +22,8 @@
     gazebo        … true(sim のとき): 物理と LiDAR を Gazebo(Harmonic)にまかせる(robot_gazebo。./sim.sh gz)
     gazebo_gui    … true(gazebo のとき): Gazebo の画面も開く / false: 画面なし(軽い)
     log           … true: デバッグ用のログをテキストファイルに残す(ros2_ws/logs/)。false: 残さない
+    bag           … true: 走りの記録(rosbag)をコンソールの「⏺ 記録」で始められるようにする
+                    (bag_recorder。ros2_ws/bags/)。false: 記録のノードを起動しない
     nav           … true: 自動操縦(Nav2。robot_nav)も起動する(今はシミュレーション用。./sim.sh omni nav)
     amcl          … true: AMCL で、LiDAR と地図を重ねて自分の位置を直す(robot_nav)
     imu           … true: IMU(ジャイロ)とオドメトリを合わせる(swerve.launch.py の imu と同じ。
@@ -49,7 +51,7 @@ import yaml
 
 # drive_common.launch.py にそのまま渡す引数
 COMMON_ARGS = ('sim', 'console', 'joy', 'field', 'lidar', 'start', 'nav', 'amcl', 'imu',
-               'gazebo', 'gazebo_gui', 'log')
+               'gazebo', 'gazebo_gui', 'log', 'bag')
 # IMU を使う(imu:=true)ときは、odom → base_link を robot_localization が出すので、足回りは出さない
 NO_IMU = PythonExpression(["'", LaunchConfiguration('imu'), "' != 'true'"])
 
@@ -118,6 +120,7 @@ def generate_launch_description():
         DeclareLaunchArgument('gazebo', default_value='false'),
         DeclareLaunchArgument('gazebo_gui', default_value='true'),
         DeclareLaunchArgument('log', default_value='true'),
+        DeclareLaunchArgument('bag', default_value='true'),
         OpaqueFunction(function=_resolve_imu),     # 下で imu を使うより前に決める
 
         DeclareLaunchArgument(

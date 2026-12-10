@@ -61,6 +61,11 @@ grep -n "ERROR\|WARN" ~/e2igmq_test/ros2_ws/logs/robot_*.log     # 問題だけ�
 
 くわしくは [ログの README](../ros2_ws/logs/README.md)。
 
+### 走りの記録(rosbag)
+
+PC のロボットコンソールの「⏺ 記録」で、Pi の `~/e2igmq_test/ros2_ws/bags/` に記録されます(Wi-Fi が切れても抜けないように、Pi で記録する)。
+見直すときは、PC にフォルダごとコピーして `./replay.sh <名前>`。くわしくは [走りの記録の README](../ros2_ws/bags/README.md)。
+
 ### うまくいかないとき
 
 | 症状 | 確認すること |

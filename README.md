@@ -83,6 +83,7 @@ git pull origin main      # 最新にする
 | STM32 に書き込む | `ros make -C /root/firmware/motor_node_f303k8 APP=swerve NODE_ID=1 flash` |
 | テストを全部動かす | `docker compose run --rm build` |
 | デバッグ用のログを見る(起動すると自動で残る) | `tail -f ros2_ws/logs/sim_*.log` など。見方は [ros2_ws/logs/README.md](ros2_ws/logs/README.md)。おかしな動きを見たら、コンソールの「📝 ログに印」 |
+| 走りを記録する・あとで見直す | コンソールの「⏺ 記録」で記録 → `./replay.sh latest` で流して見る([ros2_ws/bags/README.md](ros2_ws/bags/README.md)) |
 
 `ros` は `./dev.sh` の短い名前です(セットアップで登録します)。**コンテナの中**(表示が `root@...#`)では、`ros` を付けずに `ros2 ...` や `make ...` を打ちます。
 
@@ -97,9 +98,11 @@ e2igmq_test/
 ├── dev.sh                 … 開発環境(コンテナ)に入る(ros)
 ├── sim.sh                 … シミュレーションを起動する(シミュレーター)
 ├── console.sh             … 実機を操縦する(ロボットコンソール)
+├── replay.sh              … 走りの記録を流して、ロボットコンソールで見直す
 ├── compose.yaml           … Docker のコンテナの設定(PC 用の dev、Pi 用の drive など)
 ├── docker/                … Docker のイメージの作り方(PC 用 / Pi 用)
 ├── ros2_ws/logs/          … デバッグ用のログ(起動すると自動でたまる。git には入れない)
+├── ros2_ws/bags/          … 走りの記録(コンソールの「⏺ 記録」でたまる。git には入れない)
 ├── ros2_ws/src/           … ROS 2 のパッケージ(Python)
 │   ├── swerve_drive/      …   スワーブの足回り + ロボットコンソール + 設定画面
 │   ├── omni_drive/        …   オムニホイールの足回り(スワーブの保険)
@@ -132,6 +135,7 @@ e2igmq_test/
 | [docs/stm_bridge.md](docs/stm_bridge.md) | ROS 2 と STM32 の通信(CAN / USB シリアル、通信の決まり) |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | 困ったとき(よくあるエラーと直し方) |
 | [ros2_ws/logs/README.md](ros2_ws/logs/README.md) | デバッグ用のログの見方(`tail -f`・`grep`・「📝 ログに印」) |
+| [ros2_ws/bags/README.md](ros2_ws/bags/README.md) | 走りの記録(rosbag)の取り方・見直し方(「⏺ 記録」・`./replay.sh`) |
 | [ros2_ws/src/swerve_drive/README.md](ros2_ws/src/swerve_drive/README.md) | スワーブの足回り、ロボットコンソール、設定画面、シミュレーション |
 | [ros2_ws/src/omni_drive/README.md](ros2_ws/src/omni_drive/README.md) | オムニホイールの足回り |
 | [ros2_ws/src/field_map/README.md](ros2_ws/src/field_map/README.md) | フィールドの地図(自動操縦の準備) |

@@ -26,6 +26,8 @@
   <exec_depend>joy</exec_depend>
   <exec_depend>teleop_twist_joy</exec_depend>
   <exec_depend>teleop_twist_keyboard</exec_depend>
+  <!-- 走りの記録と再生(ros2 bag record / play。bag_recorder・bag_replay) -->
+  <exec_depend>rosbag2</exec_depend>
 
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>

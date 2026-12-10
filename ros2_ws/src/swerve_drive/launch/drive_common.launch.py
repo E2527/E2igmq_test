@@ -6,6 +6,8 @@
     battery_monitor … バッテリーの電圧を見て、低くなったら知らせる
     log_recorder … デバッグ用のログをテキストファイルに残す(log のとき。実機は robot_*.log、
                    シミュレーションは sim_*.log。PC の ./console.sh は teleop.launch.py が pc_*.log)
+    bag_recorder … 走りの記録(rosbag)。ロボットコンソールの「⏺ 記録」で始める・止める(bag のとき。
+                   実機は Pi の ros2_ws/bags/robot_*、シミュレーションは sim_*。見直すのは ./replay.sh)
     cmd_vel_mux … 手で操縦する指令(cmd_vel_teleop)と自動操縦の指令(cmd_vel_nav)をまとめて
                   /cmd_vel に出す。手で操縦する方が優先
     自分の位置を合わせる(amcl のとき)… robot_nav の localization.launch.py(AMCL。LiDAR で地図とのずれを直す)
@@ -80,6 +82,7 @@ def generate_launch_description():
         DeclareLaunchArgument('gazebo', default_value='false'),
         DeclareLaunchArgument('gazebo_gui', default_value='true'),
         DeclareLaunchArgument('log', default_value='true'),
+        DeclareLaunchArgument('bag', default_value='true'),
         OpaqueFunction(function=_nav2_params),     # 下の AMCL と Nav2 より前に決める
 
         # シミュレーションの世界(sim のとき)。AMCL を使うときは、map → odom を AMCL にまかせる
@@ -113,6 +116,13 @@ def generate_launch_description():
              parameters=[{'name': PythonExpression(["'sim' if '", sim,
                                                     "' == 'true' else 'robot'"])}],
              output='screen', condition=IfCondition(LaunchConfiguration('log'))),
+        # 走りの記録(rosbag)。ボタンを押すまでは記録しない。Wi-Fi が切れても抜けないように、足回りと同じ機械で
+        Node(package='swerve_drive', executable='bag_recorder',
+             name=PythonExpression(["'bag_recorder_sim' if '", sim,
+                                    "' == 'true' else 'bag_recorder_robot'"]),
+             parameters=[{'name': PythonExpression(["'sim' if '", sim,
+                                                    "' == 'true' else 'robot'"])}],
+             output='screen', condition=IfCondition(LaunchConfiguration('bag'))),
         # ロボットコンソールの「設定」タブで変えた設定を、この機械に保存する(足回りと同じ機械で)
         Node(package='swerve_drive', executable='config_store', name='config_store_robot',
              parameters=[{'nodes': ROBOT_NODES}], output='screen'),
