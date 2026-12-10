@@ -33,7 +33,7 @@ from std_msgs.msg import Bool, Float32MultiArray
 from tf2_ros import TransformBroadcaster
 from visualization_msgs.msg import Marker, MarkerArray
 
-from . import live_params, robot_status
+from . import drive_guard, live_params, robot_status
 from .kinematics import cosine_scale, integrate_pose, Module, SwerveKinematics
 
 # /odom の速さのばらつき(標準偏差)。前後・左右 [m/s] と、回る速さ [rad/s]
@@ -63,6 +63,8 @@ class SwerveNode(Node):
         self.cmd_timeout_s = p('cmd_timeout_s', 0.5).value
         self.state_timeout_s = p('state_timeout_s', 0.5).value
         self.use_cosine_scale = p('cosine_scale', False).value
+        # どれかの STM32 から状態が届かなくなったら、全部を止める(drive_guard.py)
+        self.stop_when_lost = p('stop_when_lost', True).value
         self.odom_frame = p('odom_frame', 'odom').value
         self.base_frame = p('base_frame', 'base_link').value
         self.publish_tf = p('publish_tf', True).value
@@ -82,6 +84,8 @@ class SwerveNode(Node):
                                 lambda v: setattr(self, 'state_timeout_s', v)),
             'cosine_scale': (live_params.any_value,
                              lambda v: setattr(self, 'use_cosine_scale', bool(v))),
+            'stop_when_lost': (live_params.any_value,
+                               lambda v: setattr(self, 'stop_when_lost', bool(v))),
         })
 
         n = len(ids)
@@ -167,7 +171,8 @@ class SwerveNode(Node):
         late = self.late_devices(now)
         if late:
             parts = st.make_status('swerve_drive: モジュール', st.ERROR,
-                                   f'{", ".join(late)} の状態が届いていません')
+                                   f'{", ".join(late)} の状態が届いていません'
+                                   + ('(全部止めています)' if self.stop_when_lost else ''))
         else:
             parts = st.make_status('swerve_drive: モジュール', st.OK, '全部の状態が届いています')
         msg = DiagnosticArray(status=[cmd, parts])
@@ -183,11 +188,14 @@ class SwerveNode(Node):
         self.last_update = now
         states = self.fresh_states(now)
 
-        # 1. 指令: cmd_vel が途切れたら止まる(向きはそのまま)
-        if self.stopped or self.cmd_time is None or now - self.cmd_time > self.cmd_timeout_s:
-            vx = vy = omega = 0.0
-        else:
-            vx, vy, omega = self.cmd
+        # 1. 指令: 停止ボタン・cmd_vel が途切れた・どれかのモジュールの状態が届かないときは止まる
+        # (向きはそのまま)
+        (vx, vy, omega), reason = drive_guard.command_to_send(
+            self.cmd, self.cmd_time, now, self.cmd_timeout_s, self.stopped,
+            self.late_devices(now), self.stop_when_lost)
+        if drive_guard.lost_stop(reason) and self.cmd != drive_guard.STOP:
+            self.get_logger().error(f'{reason}ので、全部のモジュールを止めています',
+                                    throttle_duration_sec=2.0)
         # 180° 反転の判断には、実際の向きがわかればそれを、なければ前回の目標を使う
         current = states[0] if states else self.target_angles
         commands = self.kinematics.inverse(vx, vy, omega, current)
@@ -217,7 +225,7 @@ class SwerveNode(Node):
         late = self.late_devices(time.monotonic())
         if late:
             self.get_logger().warn(
-                f'{", ".join(late)} から状態が届いていません(オドメトリは止まっています)。'
+                f'{", ".join(late)} から状態が届いていません(オドメトリと足回りは止まっています)。'
                 'stm_bridge か fake_modules が起動しているか確認してください')
 
     # ---- 送る ----
