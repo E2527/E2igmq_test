@@ -1,6 +1,7 @@
 # Raspberry Pi で動かす
 
-ロボットに載せる Raspberry Pi(Pi 5 / Pi 400)で、足回りを動かす手順です。
+ロボットに載せる Raspberry Pi(Pi 5 / Pi 4B / Pi 400)で、足回りを動かす手順です。
+買ったばかりの Pi なら、先に [0. OS と Docker を入れる](#0-os-と-docker-を入れる最初の-1-回だけ) をします。
 
 ## 早見表(まずはここだけ見れば動かせる)
 
@@ -80,6 +81,77 @@ PC のロボットコンソールの「⏺ 記録」で、Pi の `~/e2igmq_test/
 - `ros2_ws/src` のパッケージは、**ビルドした状態でイメージに焼き込まれます**。コードや設定を変えたら、イメージを作り直して Pi に送り直します。
 - PC で作ったふつうのイメージ(x86)は Pi では動きません。Pi 用(arm64)に作る必要があります。
 
+## 0. OS と Docker を入れる(最初の 1 回だけ)
+
+### どの Pi でもよい(64 ビットの OS で使う)
+
+| Pi | 使えるか | 自分でイメージを作るとき([方法 1](#方法-1pc-で作って-pi-に送る)) |
+|---|---|---|
+| Pi 5 | ○ | `runtime-arm64` か `runtime-pi5` |
+| Pi 4B | ○(CPU は Pi 400 と同じ) | `runtime-arm64` か `runtime-pi400`(**`runtime-pi5` は動かない**) |
+| Pi 400 | ○ | `runtime-arm64` か `runtime-pi400`(**`runtime-pi5` は動かない**) |
+
+GitHub が作るイメージ([方法 0](#方法-0github-が作ったものを取ってくるいちばん簡単))は、どの Pi でも動く形(`arm64`)です。
+**OS は 64 ビット**にします(32 ビットの OS では、このイメージが動きません)。
+
+### microSD に OS を書き込む(PC で)
+
+[Raspberry Pi Imager](https://www.raspberrypi.com/software/) で書き込みます。
+
+| 項目 | 選ぶもの |
+|---|---|
+| Device | 使う Pi(Pi 4 など) |
+| Operating system | **Raspberry Pi OS Lite (64-bit)**(画面なしの軽い版。画面は PC のロボットコンソールで見る) |
+| Hostname / User | ホスト名、ユーザー名、パスワード(パスワードはどこにも書き残さない) |
+| Localisation | タイムゾーン `Asia/Tokyo`、キーボード `jp` |
+| Wi-Fi | 空のままでよい(あとで設定できる。下の LAN ケーブルでつなぐ方法なら、なくても準備できる) |
+| Remote access | **SSH を有効にする** |
+
+**WRITE を押す前に、書き込む先が Pi 用の microSD か確かめます**(中身は全部消えます)。
+
+### PC と LAN ケーブルでつなぐ(ルーターも Wi-Fi もいらない)
+
+PC の有線 LAN を「ほかのコンピューターと共有」にすると、PC がインターネットを中継して、Pi に IP アドレスも配ります。
+Pi の準備(更新、Docker、イメージを取ってくる)は、全部この形でできます。PC はインターネットに Wi-Fi でつないでおきます。
+
+```bash
+# PC(Fedora)で: 有線 LAN の名前を調べる(TYPE が ethernet のもの。例: enp0s31f6)
+nmcli device
+# PC で: 有線 LAN を共有にする(最初の 1 回だけ作る。ネットワークの設定が変わる)
+nmcli connection add type ethernet ifname <有線LANの名前> con-name pi-share ipv4.method shared
+nmcli connection up pi-share
+```
+
+LAN ケーブルで PC と Pi をつないで、Pi の電源を入れます(5 V・3 A 以上の USB-C。最初の起動は 1〜2 分かかる)。
+
+```bash
+# PC で: Pi に入る(最初は「つないでよいか」と聞かれるので yes)
+ssh <ユーザー名>@<ホスト名>.local
+```
+
+- `.local` で見つからないときは、PC で `cat /var/lib/NetworkManager/dnsmasq-*.leases` を打つと、Pi に配った IP アドレス(`10.42.0.` で始まる)がわかります。`ssh <ユーザー名>@<その IP>` で入ります。
+- 共有をやめるときは、PC で `nmcli connection down pi-share`(また使うときは `nmcli connection up pi-share`)。
+- 共有の間、PC から見た Pi の IP アドレスも `10.42.0.` で始まります。[Pi を親機にする](#方法-1pi-を親機にするおすすめ)ときの `10.42.0.1` と同じ範囲ですが、同時には使わないので大丈夫です。
+
+### Pi で: 確かめて、更新して、Docker を入れる
+
+```bash
+uname -m              # aarch64 なら 64 ビット(armv7l なら 32 ビットの OS なので、書き込み直す)
+free -h               # メモリの大きさ(Mem の total)
+
+sudo apt update && sudo apt full-upgrade -y     # OS を新しくする(数分かかる。再起動を求められたら sudo reboot)
+sudo apt install -y git                         # git を入れる
+
+curl -fsSL https://get.docker.com -o get-docker.sh    # Docker の公式のインストールのスクリプト
+less get-docker.sh                                    # 中身を読む(q で閉じる)
+sudo sh get-docker.sh                                 # Docker を入れる(compose も一緒に入る)
+sudo usermod -aG docker $USER                         # sudo なしで docker を使えるようにする
+exit                                                  # 一度抜けて、ssh で入り直すと効く
+```
+
+入り直したら `docker run --rm hello-world`(「Hello from Docker!」が出れば OK)と `docker compose version` を確かめて、
+[早見表の「最初の 1 回だけ」](#最初の-1-回だけ)(`git clone` → `.env` → `./docker/pi/pull-image.sh`)に進みます。
+
 ## 1. Pi 用のイメージを作る
 
 ### 方法 0:GitHub が作ったものを取ってくる(いちばん簡単)
@@ -110,13 +182,13 @@ docker run --privileged --rm tonistiigi/binfmt --install arm64
 #   Fedora は代わりに: sudo dnf install qemu-user-static && sudo systemctl restart systemd-binfmt
 
 cd ~/e2igmq_test
-docker buildx bake -f docker-bake.hcl runtime-arm64      # robocon-ros2-arm64.tar ができる(Pi 5 / Pi 400 共通)
+docker buildx bake -f docker-bake.hcl runtime-arm64      # robocon-ros2-arm64.tar ができる(Pi 5 / Pi 4B / Pi 400 共通)
 scp robocon-ros2-arm64.tar pi@<PiのIP>:~
 ssh pi@<PiのIP> docker load -i robocon-ros2-arm64.tar
 ```
 
 - `exec format error` が出たら、最初の 1 回の手順ができていません。
-- CPU に合わせて速くしたいときは `runtime-pi5` / `runtime-pi400` もあります。**Pi 5 向けは Pi 400 では動きません**。迷ったら `runtime-arm64`。
+- CPU に合わせて速くしたいときは `runtime-pi5` / `runtime-pi400` もあります(Pi 4B は Pi 400 と同じ CPU なので `runtime-pi400`)。**Pi 5 向けは Pi 4B・Pi 400 では動きません**。迷ったら `runtime-arm64`。
 
 ### 方法 2:Pi の上で作る
 
@@ -198,6 +270,7 @@ Fedora なら、設定 → Wi-Fi → 右上のメニュー →「Wi-Fi アクセ
 ### 方法 3:LAN ケーブルで直接つなぐ
 
 設定や動作確認のときには一番確実です(走らせるときはケーブルがじゃまなので、方法 1 にします)。
+PC の有線 LAN を共有にすると、Pi もインターネットにつながります(やり方は [0. の「PC と LAN ケーブルでつなぐ」](#pc-と-lan-ケーブルでつなぐルーターも-wi-fi-もいらない))。
 
 ### 注意すること
 
@@ -212,17 +285,20 @@ Fedora なら、設定 → Wi-Fi → 右上のメニュー →「Wi-Fi アクセ
 
 1. USB-CAN アダプター(candleLight 互換。CANable 2.0 など)を挿すと `can0` ができます(`ip link show can0` で確認)。
 2. `can0` が起動時に自動で使えるようにします(通信速度は `docker/pi/80-can.network` の `BitRate`)。
+   設定には `systemd-networkd`(ネットワークを設定するしくみの 1 つ)を使います。**Raspberry Pi OS では、はじめは止まっている**ので、`enable` で起動時に動くようにします(ふつうのネットワークは、今までどおり NetworkManager が受け持ちます。`systemd-networkd` が受け持つのは `can0` だけです)。
    ```bash
    sudo cp docker/pi/80-can.network /etc/systemd/network/
-   sudo systemctl restart systemd-networkd
+   sudo systemctl enable --now systemd-networkd                   # 今すぐ動かして、起動時にも動くようにする
+   sudo systemctl disable systemd-networkd-wait-online.service    # これがあると、CAN をつないでいないとき起動が 2 分遅れる
    ip -details link show can0        # state UP、bitrate 1000000 になっていれば OK
    ```
+   - `restart` だけだと、その場では使えても、**Pi を再起動すると `can0` が立ち上がりません**(`enable` が要る)。
 3. STM32 をつないで、`candump can0`(`sudo apt install can-utils`)で `101` と `201` のメッセージが流れていれば通信できています。
 
 CAN を実機で使う前に、[STM32 のクロックの注意](../firmware/motor_node_f303k8/README.md#can-を実機で使う前にクロックの精度) も読んでください。STM32 との通信の中身は [stm_bridge.md](stm_bridge.md) にあります。
 
 ## Pi の負荷
 
-足回り一式(swerve_drive + stm_bridge)は軽いので、Pi 400 でも余裕があります。自動操縦(Nav2)は今は PC で動かします(Pi のイメージには入れていません。[robot_nav の README](../ros2_ws/src/robot_nav/README.md))。Pi で動かすときは、`htop` で CPU の使用率を見ながら足していきます。
+足回り一式(swerve_drive + stm_bridge)は軽いので、Pi 4B・Pi 400 でも余裕があります。自動操縦(Nav2)は今は PC で動かします(Pi のイメージには入れていません。[robot_nav の README](../ros2_ws/src/robot_nav/README.md))。Pi で動かすときは、`htop` で CPU の使用率を見ながら足していきます。
 
 **注意**:PC のロボットコンソールとゲームパッドは `cmd_vel_teleop` に指令を出し、Pi の `cmd_vel_mux` が `/cmd_vel` にまとめます。PC だけ新しくして Pi のイメージが古いままだと、ロボットが動きません。両方そろえて作り直してください。
