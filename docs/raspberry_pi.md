@@ -129,7 +129,13 @@ LAN ケーブルで PC と Pi をつないで、Pi の電源を入れます(5 V�
 ssh <ユーザー名>@<ホスト名>.local
 ```
 
-- `.local` で見つからないときは、PC で `cat /var/lib/NetworkManager/dnsmasq-*.leases` を打つと、Pi に配った IP アドレス(`10.42.0.` で始まる)がわかります。`ssh <ユーザー名>@<その IP>` で入ります。
+- `.local` で見つからないときは(共有中は、PC のファイアウォールが名前で探す通信を止めることがある)、PC で `ip neigh show dev <有線LANの名前>` か `cat /var/lib/NetworkManager/dnsmasq-*.leases` を打つと、Pi に配った IP アドレス(`10.42.0.` で始まる)がわかります。`ssh <ユーザー名>@<その IP>` で入ります。
+- **Pi から PC までは届くのに、インターネットに出られない**(Pi で `ping -4 -c 3 8.8.8.8` が届かない、`apt update` が `Network is unreachable`)ときは、**PC に入っている Docker が、中継を止めています**(PC で `sudo iptables -L FORWARD -n | head -3` が `policy DROP`)。Pi につないだ口の通信だけ通すように、PC で次の 2 つを打ちます(PC を再起動すると消えるので、また共有を使うときは打ち直す)。
+  ```bash
+  sudo iptables -I DOCKER-USER -i <有線LANの名前> -j ACCEPT
+  sudo iptables -I DOCKER-USER -o <有線LANの名前> -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+  ```
+- PC の zsh では、行の途中の `#` がコメントになりません(コマンドの続きとして読まれる)。この docs のコマンドを zsh に貼るときは、`#` からあとを消すか、`~/.zshrc` に `setopt interactivecomments` を書いておきます。
 - 共有をやめるときは、PC で `nmcli connection down pi-share`(また使うときは `nmcli connection up pi-share`)。
 - 共有の間、PC から見た Pi の IP アドレスも `10.42.0.` で始まります。[Pi を親機にする](#方法-1pi-を親機にするおすすめ)ときの `10.42.0.1` と同じ範囲ですが、同時には使わないので大丈夫です。
 
