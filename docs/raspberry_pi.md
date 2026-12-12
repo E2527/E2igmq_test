@@ -48,6 +48,15 @@ docker compose --profile robot up -d drive    # 新しいイメージで起動�
 - 古い版に戻すときは `./docker/pi/pull-image.sh jazzy-<コミットID>`(40 文字の長いほう)。
 - PC だけ新しくして Pi が古いままだと、ロボットが動かないことがあります。両方そろえます。
 
+### Pi の上でコードを直して試すとき(開発用のイメージ)
+
+```bash
+./docker/pi/pull-image.sh dev   # 開発用のイメージを取ってくる(最初と、新しくしたいとき)
+./docker/pi/dev.sh              # 開発用のコンテナに入る(drive が動いていたら、止めるか聞かれる)
+```
+
+くわしくは [5. Pi の上で開発する](#5-pi-の上で開発する開発用のイメージ)。
+
 ### 設定を変えるとき(イメージの作り直しはいらない)
 
 PC のロボットコンソールの「設定」タブで、値を変えて「送る」→「保存」→ Pi で `docker compose --profile robot restart drive`。保存した設定は Pi の `~/e2igmq_test/ros2_ws/robot_config/` に残ります。
@@ -248,6 +257,51 @@ PC で:
 
 詳しくは [swerve_drive の README の「実機を PC から Wi-Fi で操縦する」](../ros2_ws/src/swerve_drive/README.md#2-実機を-pc-から-wi-fi-で操縦する) を見てください。
 
+## 5. Pi の上で開発する(開発用のイメージ)
+
+本番の `drive` は、コードを**イメージに焼き込んで**います。そのため、1 行変えるたびに、GitHub でイメージを作り直して(15〜30 分)、Pi で取り直す必要があります。
+開発用のイメージ(`pi-dev`)は、**Pi のリポジトリの `ros2_ws` をそのまま使って、Pi の上で `colcon build`** します。コードを直したら、ビルドし直すだけ(数十秒〜数分)で試せます。
+
+| | 本番用(`drive`) | 開発用(`pi-dev`) |
+|---|---|---|
+| コード | イメージに焼き込む | Pi の `~/e2igmq_test/ros2_ws` を共有する |
+| コードを変えたら | GitHub でイメージを作り直して `pull-image.sh` | Pi で `colcon build --symlink-install` |
+| 起動 | 電源を入れると自動で起動する | 自分で `./docker/pi/dev.sh` で入って起動する |
+| 入っている道具 | 動かすのに要るものだけ | ビルドの道具、`candump`(CAN を見る)、`htop`(CPU を見る)、Nav2 |
+| 大会では | こちらを使う | 使わない(練習・調整のとき) |
+
+### 使い方
+
+```bash
+cd ~/e2igmq_test
+./docker/pi/pull-image.sh dev        # 開発用のイメージを取ってくる(最初の 1 回と、新しくしたいとき)
+./docker/pi/dev.sh                   # 開発用のコンテナを起動して、中に入る
+```
+
+コンテナの中(表示が `ubuntu@ホスト名:~/ros2_ws$`)で:
+
+```bash
+colcon build --symlink-install       # ビルドする(Pi 4B で数分。2 回目からは変わったところだけ)
+source install/setup.bash            # ビルドしたものを使えるようにする(ビルドのあと毎回)
+ros2 launch swerve_drive swerve.launch.py   # 足回りを起動する(★ ロボットが動く。下の注意)
+colcon test --packages-select swerve_drive && colcon test-result --verbose   # テストする
+candump can0                         # CAN の中身を見る(Ctrl + C で止める)
+htop                                 # CPU とメモリの使い方を見る(q で終わる)
+```
+
+- コンテナの中の `~/ros2_ws` は、Pi の `~/e2igmq_test/ros2_ws` **そのもの**です。Pi で `nano` や VS Code(Remote SSH)で直したものが、そのまま見えます。
+- `colcon build` でできる `build/`・`install/`・`log/` も Pi の `ros2_ws/` にできます(git には入りません)。
+- 設定(`robot_config/`)、ログ(`logs/`)、走りの記録(`bags/`)は、本番の `drive` と同じ場所を使います。
+- 抜けるときは `exit`。コンテナは動いたままなので、もう一度 `./docker/pi/dev.sh` で入れます。止めるときは `docker compose --profile pi-dev stop pi-dev`。
+- 終わったら、本番に戻します: `docker compose --profile pi-dev stop pi-dev` → `docker compose --profile robot up -d drive`。
+
+### 注意
+
+- **★ 足回り(`swerve.launch.py`)や `stm_bridge` を起動すると、ロボットが動くことがあります。** 起動する前に、ロボットを持ち上げるなど、安全を確かめます。
+- **本番の `drive` と同時に、足回りを起動しない**でください。同じ STM32 を取り合って、どちらの指令が届くかわからなくなります。`./docker/pi/dev.sh` は、`drive` が動いていたら止めるか聞きます。
+- 直したコードを本番で使うには、いつもどおり PC から PR にして `main` に入れ、GitHub が作った本番用のイメージを取ってきます。Pi で直したものは、Pi で `git diff` して、ブランチにコミットして push するか、PC に持ってきます。
+- 自分の PC で作るときは `docker buildx bake -f docker-bake.hcl pi-dev-arm64`(`robocon-ros2-pi-dev.tar` ができる。送り方は [方法 1](#方法-1pc-で作って-pi-に送る) と同じ)。
+
 ## ルーターなしでつなぐ
 
 ROS 2 の通信は、PC と Pi が**同じネットワークにいれば**つながります。ルーターがなくても、Pi か PC のどちらかが Wi-Fi の親機(アクセスポイント)になれば大丈夫です。
@@ -305,6 +359,6 @@ CAN を実機で使う前に、[STM32 のクロックの注意](../firmware/moto
 
 ## Pi の負荷
 
-足回り一式(swerve_drive + stm_bridge)は軽いので、Pi 4B・Pi 400 でも余裕があります。自動操縦(Nav2)は今は PC で動かします(Pi のイメージには入れていません。[robot_nav の README](../ros2_ws/src/robot_nav/README.md))。Pi で動かすときは、`htop` で CPU の使用率を見ながら足していきます。
+足回り一式(swerve_drive + stm_bridge)は軽いので、Pi 4B・Pi 400 でも余裕があります。自動操縦(Nav2)は今は PC で動かします(本番用のイメージには入れていません。[robot_nav の README](../ros2_ws/src/robot_nav/README.md))。Pi で試すときは、Nav2 が入っている[開発用のイメージ](#5-pi-の上で開発する開発用のイメージ)で、`htop` で CPU の使用率を見ながら足していきます。
 
 **注意**:PC のロボットコンソールとゲームパッドは `cmd_vel_teleop` に指令を出し、Pi の `cmd_vel_mux` が `/cmd_vel` にまとめます。PC だけ新しくして Pi のイメージが古いままだと、ロボットが動きません。両方そろえて作り直してください。
