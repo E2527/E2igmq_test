@@ -59,6 +59,8 @@ STM32 から返ってくる実際の向きと速さから、ロボットがど�
 | `swerve_drive/battery_monitor.py` / `battery.py` | バッテリーの電圧を見て、低くなったら `/diagnostics` で知らせる(計算は `battery.py`、`test/test_battery.py`) |
 | `swerve_drive/cmd_vel_mux.py` / `cmd_mux.py` | 手で操縦する指令と自動操縦の指令をまとめて `/cmd_vel` に出す(手が優先。計算は `cmd_mux.py`、`test/test_cmd_mux.py`) |
 | `swerve_drive/log_recorder.py` | デバッグ用のログを、テキストファイル(`ros2_ws/logs/`)に残すノード(下の「デバッグ用のログ」) |
+| `swerve_drive/bag_recorder.py` / `bag_record.py` | 走りの記録(rosbag)を、コンソールの「⏺ 記録」で始める・止めるノード(`ros2_ws/bags/`。計算と ros2 bag record の起動・停止は `bag_record.py`、`test/test_bag_record.py`) |
+| `swerve_drive/bag_replay.py` | 記録を流して、ロボットコンソール(見るだけ)で見直す(`./replay.sh`。下の「走りの記録」) |
 | `swerve_drive/log_record.py` | ↑ の 1 行の形・ファイルを分ける・古いものを消す計算(ROS なし、`test/test_log_record.py`) |
 | `swerve_drive/nav_check.py` | シミュレーターの**動作チェック**(自動操縦の 16 ケースを自動で走らせて合否を出す。ROS なし、`test/test_nav_check.py`) |
 | `test/test_kinematics.py` | 計算のテスト(`colcon test` で実行される) |
@@ -232,6 +234,23 @@ stm_bridge と足回りのノードは、自分の状態を **`/diagnostics`**(R
   ```
 - Pi のログを PC に持ってくる: `scp ubuntu@<Pi の IP>:e2igmq_test/ros2_ws/logs/robot_*.log .`(Pi のリポジトリの場所に合わせる)
 - ROS 2 自体も、ノードごとのログを `~/.ros/log/` に書いています(コンテナを作り直すと消えます)。こちらは 1 つの機械の、1 つのノードのことだけが書かれています。
+
+### 走りの記録(rosbag、#21)
+
+ログ(上)は「何が起きたか」の文です。**走りの記録**は、トピック(位置・指令・LiDAR・地図・状態・ログ・基板など)を時刻つきでまるごと保存したもので、あとで流すと、ロボットコンソールで**そのときの走りをもう一度見られます**。「どこでずれたか」「どこで止まったか」「指令と実際の速さの差」を見直すのに使います。
+
+```bash
+# 記録する: ロボットコンソール(またはシミュレーター)の道具バーの「⏺ 記録」を押す → もう一度押すと止まる
+./replay.sh                 # 記録の一覧
+./replay.sh latest          # 一番新しい記録を流して、コンソール(見るだけ)で見る
+./replay.sh latest --rate 0.5          # ゆっくり(後ろは ros2 bag play に渡す)
+```
+
+- 記録するのは `bag_recorder` で、**足回りと同じ機械**で動きます(実機は Pi の `ros2_ws/bags/robot_*`、シミュレーションは `ros2_ws/bags/sim_*`)。PC で記録すると、Wi-Fi が切れた間のことが抜けるためです。
+- ボタンを押すまでは記録しません。記録中は、ボタンが `■ 1:23  12.0 MB`(押すと止める)になります。30 分で自動で止まり、ディスクの空きが少ないときは始めません。古い記録は新しい 20 個だけ残します(`max_minutes`・`min_free_mb`・`keep_bags`)。
+- 見直すときは、コンソールが**見るだけ**で開きます(操縦・停止は効きません)。`./replay.sh` は、ROS の通信をこの PC の中だけにして、番号も変えるので、記録の中の指令が**本物のロボットに届くことはありません**。
+- 記録するトピック、Pi から PC へのコピー、消し方は [ros2_ws/bags/README.md](../../bags/README.md)。
+- 記録のノードを起動しないときは、起動の引数に `bag:=false`。LiDAR の点(いちばん大きい)を記録しないときは、`launch/drive_common.launch.py` の `bag_recorder` の `parameters` に `'scan': False` を足す。
 
 ### 1.5 STM32 のファームウェアまで含めて試す(`./sim.sh fw`)
 

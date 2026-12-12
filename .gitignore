@@ -22,3 +22,6 @@ ros2_ws/check_results/
 # デバッグ用のログ(log_recorder。ros2_ws/logs/README.md だけは入れる)
 ros2_ws/logs/*
 !ros2_ws/logs/README.md
+# 走りの記録(bag_recorder。ros2_ws/bags/README.md だけは入れる)
+ros2_ws/bags/*
+!ros2_ws/bags/README.md

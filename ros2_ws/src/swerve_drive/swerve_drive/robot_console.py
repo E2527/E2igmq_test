@@ -68,6 +68,7 @@ from std_msgs.msg import Bool, Float32MultiArray, String
 from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import MarkerArray
 
+from . import bag_record
 from . import battery
 from . import console_match
 from . import console_settings
@@ -141,6 +142,8 @@ class ConsoleNode(Node):
         self.view_fps = max(1, p('view_fps', 30).value)
         self.max_linear = p('max_linear', 1.0).value            # バーの端の速さ [m/s]
         self.max_angular = p('max_angular', 3.0).value          # [rad/s]
+        # 見るだけ(記録を流して見直すとき。bag_replay):操縦・停止の指令を出さない
+        self.view_only = p('view_only', False).value
         self.state = cs.ConsoleState()
         self.was_moving = False
 
@@ -198,6 +201,12 @@ class ConsoleNode(Node):
         # 「📝 ログに印」: log_recorder がログのファイルに目印の行を書く
         self.mark_pub = self.create_publisher(String, '/log_mark', 10)
         self.mark_count = 0
+        # 「⏺ 記録」: 足回りと同じ機械の bag_recorder に、走りの記録(rosbag)を始める・止めるよう頼む
+        self.bag_pub = self.create_publisher(String, bag_record.COMMAND_TOPIC, 10)
+        self.bag_status = None      # (bag_record.parse_status の結果, 受け取った時刻)
+        self.create_subscription(String, bag_record.STATUS_TOPIC, self.on_bag_status,
+                                 QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                                            durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.create_subscription(PoseWithCovarianceStamped, 'amcl_pose', self.on_amcl, MAP_QOS)
         # ノードの設定(「設定」タブ): ROS のパラメーターを読み書きし、config_store に保存を頼む
         self.setting_clients = {}
@@ -404,6 +413,25 @@ class ConsoleNode(Node):
         """自動の手順の合図を出す(/route/signal。機構のノードが受け取る)."""
         self.signal_pub.publish(String(data=str(text)))
 
+    def on_bag_status(self, msg):
+        """走りの記録(bag_recorder)の様子を覚えておく."""
+        status = bag_record.parse_status(msg.data)
+        if status is not None:
+            self.bag_status = (status, time.monotonic())
+
+    def recording_status(self, now=None):
+        """走りの記録の今の様子(bag_recorder が動いていない・様子が古ければ None)."""
+        if self.bag_status is None:
+            return None
+        status, at = self.bag_status
+        now = time.monotonic() if now is None else now
+        return status if now - at < bag_record.STATUS_FRESH_S else None
+
+    def publish_record(self, start):
+        """走りの記録を始める(start が True)・止めるよう、bag_recorder に頼む."""
+        if not self.view_only:
+            self.bag_pub.publish(String(data='start' if start else 'stop'))
+
     def on_joy(self, msg):
         """ゲームパッドの入力を覚えておく."""
         self.state.on_joy(msg.axes, msg.buttons, time.monotonic())
@@ -421,6 +449,8 @@ class ConsoleNode(Node):
 
     def publish_keys(self, keys, turbo):
         """押しているキーから cmd_vel_teleop を出す。離したときは 1 回だけ 0 を出して止める."""
+        if self.view_only:      # 記録を見直しているときは、指令を出さない
+            return
         twist = twist_from_keys(keys, self.linear_speed, self.angular_speed, turbo,
                                 self.turbo_scale)
         moving = any(v != 0.0 for v in twist)
@@ -435,6 +465,8 @@ class ConsoleNode(Node):
 
     def publish_stop(self, stop):
         """停止ボタンを押す・はなす(押したら自動操縦も取り消す)."""
+        if self.view_only:      # 停止ボタンの様子は、記録の /drive_stop のとおりに出す
+            return
         self.state.set_stop(stop, time.monotonic())
         self.stop_pub.publish(Bool(data=stop))
         if stop:
@@ -729,9 +761,11 @@ class ConsoleWindow(QMainWindow):
         self.keys = set()           # 押しているキー('w' など。Shift は 'shift')
         self.stopped = False
         self.header_key = None      # 道具バーを作り直すかどうかの判定用
+        self.record_key = False     # 「⏺ 記録」の表示を作り直すかどうかの判定用(False はまだ作っていない)
         self.graph_keys = []        # グラフで選べるもの [(題名, 単位, 値の取り出し方)]
 
-        self.setWindowTitle(self.TITLE)
+        self.setWindowTitle(self.TITLE + ('  ―  記録の再生(見るだけ)'
+                                          if getattr(node, 'view_only', False) else ''))
         self.setFocusPolicy(Qt.StrongFocus)
         self.resize(1300, 820)
         self.setMinimumSize(900, 700)
@@ -803,6 +837,13 @@ class ConsoleWindow(QMainWindow):
         mark.triggered.connect(self.add_log_mark)
         bar.addAction(mark)
         bar.addSeparator()
+        # 走りの記録(rosbag。bag_recorder が足回りと同じ機械で記録する。見直すのは ./replay.sh)
+        # 記録中は、ボタンの文字が「■ 1:23  12.0 MB」(押すと止める)になる。道具バーが長くならないように 1 つにする
+        self.record_button = QToolButton()
+        self.record_button.setText('⏺ 記録')
+        self.record_button.setFocusPolicy(Qt.NoFocus)
+        self.record_button.clicked.connect(self.toggle_record)
+        self.record_actions = [bar.addWidget(self.record_button), bar.addSeparator()]
         clear = QAction('軌跡を消す', self)
         clear.triggered.connect(self.node.state.clear_trail)
         bar.addAction(clear)
@@ -823,6 +864,55 @@ class ConsoleWindow(QMainWindow):
         text = self.node.publish_mark()
         self.statusBar().showMessage(f'ログに「{text}」を付けました(ros2_ws/logs/ のファイルで探せます)',
                                      5000)
+
+    def toggle_record(self):
+        """「⏺ 記録」: 記録していなければ始める、記録中なら止める."""
+        status = self.node.recording_status()
+        if status is None:
+            return
+        start = not status.get('recording')
+        self.node.publish_record(start)
+        self.statusBar().showMessage(
+            '走りの記録を始めます(もう一度押すと止める)' if start else
+            '走りの記録を止めます(./replay.sh latest で見直せます)', 5000)
+
+    def update_record(self, now):
+        """「⏺ 記録」のボタンと、記録中の時間・大きさの表示を更新する(変わったときだけ)."""
+        if getattr(self.node, 'view_only', False):
+            key = 'view_only'
+        else:
+            status = self.node.recording_status(now)
+            key = None if status is None else (bool(status.get('recording')),
+                                               bool(status.get('stopping')),
+                                               bag_record.status_text(status),
+                                               status.get('message', ''), status.get('dir', ''))
+        if key == self.record_key:
+            return
+        self.record_key = key
+        if key == 'view_only':      # 記録を見直しているときは、記録のボタンを出さない
+            for action in self.record_actions:
+                action.setVisible(False)
+            return
+        recording, stopping, text, message, directory = key or (False, False, '', '', '')
+        self.record_button.setEnabled(key is not None and not stopping)
+        if stopping:
+            label = text
+        elif recording:
+            label = '■ ' + text.lstrip('● ')    # 「■ 1:23  12.0 MB」(■ は押すと止める印)
+        else:
+            label = '⏺ 記録'
+        self.record_button.setText(label)
+        self.record_button.setStyleSheet(f'color: {th.BAD}; font-weight: bold;' if recording
+                                         else '')
+        if key is None:
+            tip = ('記録するノード(bag_recorder)が動いていません。足回り(Pi の drive、'
+                   'または ./sim.sh)を起動すると使えます')
+        else:
+            tip = ('記録中。押すと止める' if recording else '押すと走りの記録(rosbag)を始める') + \
+                (f'\n記録は足回りの機械の {directory} に残る。見直すのは ./replay.sh latest')
+            if message:
+                tip += f'\n最後のこと: {message}'
+        self.record_button.setToolTip(tip)
 
     def extra_toolbar(self, bar):
         """シミュレーターなどが、道具バーに足すところ."""
@@ -1211,6 +1301,7 @@ class ConsoleWindow(QMainWindow):
         self.on_refresh(snap)
         self.keypad.set_keys(self.keys, self.isActiveWindow(), snap.stopped)
         self.update_header(snap)
+        self.update_record(now)
         x, y, yaw = snap.map_pose
         speed = f'{math.hypot(snap.actual[0], snap.actual[1]):.2f} m/s' \
             if snap.actual is not None else '--'
@@ -1241,6 +1332,10 @@ class ConsoleWindow(QMainWindow):
             base, hover, text, label = th.GOOD, '#22c55e', '#ffffff', '▶  再開'
         else:
             base, hover, text, label = th.BAD, '#ef4444', '#ffffff', '■  停止(Esc)'
+        if getattr(self.node, 'view_only', False):
+            # 記録を見直しているときは押せない(記録のときに停止していたかだけを出す)
+            self.stop_button.setEnabled(False)
+            label = '停止中(記録)' if snap.stopped else '再生中(見るだけ)'
         self.stop_button.setText(label)
         self.stop_button.setStyleSheet(
             f'QPushButton {{ background: {base}; color: {text}; border: none; border-radius: 6px;'

@@ -37,6 +37,7 @@
 | STM32 をビルドする | `ros make -C /root/firmware/motor_node_f303k8 APP=swerve -j4` |
 | STM32 に書き込む | `ros make -C /root/firmware/motor_node_f303k8 APP=swerve NODE_ID=1 flash` |
 | デバッグ用のログ | `ros2_ws/logs/`(見方は [ros2_ws/logs/README.md](ros2_ws/logs/README.md)) |
+| 走りの記録を見直す | `./replay.sh latest`(記録はコンソールの「⏺ 記録」。[ros2_ws/bags/README.md](ros2_ws/bags/README.md)) |
 
 ## 決まり
 

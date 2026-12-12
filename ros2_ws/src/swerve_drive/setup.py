@@ -37,6 +37,8 @@ setup(
             'battery_monitor = swerve_drive.battery_monitor:main',
             'config_store = swerve_drive.config_store:main',
             'log_recorder = swerve_drive.log_recorder:main',
+            'bag_recorder = swerve_drive.bag_recorder:main',
+            'bag_replay = swerve_drive.bag_replay:main',
             'drive_setup = swerve_drive.drive_setup:main',
             'ascii_player = swerve_drive.ascii_player:main',
         ],

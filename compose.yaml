@@ -102,10 +102,12 @@ services:
       STM_INTERFACE: ${STM_INTERFACE:-}         # 空なら bridge.yaml の can_interface(can0)
       ROBOT_CONFIG_DIR: /home/ubuntu/robot_config   # ロボットコンソールの「設定」タブで保存した設定
       ROBOT_LOG_DIR: /home/ubuntu/logs              # デバッグ用のログ(log_recorder。robot_*.log)
+      ROBOT_BAG_DIR: /home/ubuntu/bags              # 走りの記録(bag_recorder。robot_*)
     volumes:
       - /dev:/dev
       - ./ros2_ws/robot_config:/home/ubuntu/robot_config   # イメージを作り直さずに設定を変える
       - ./ros2_ws/logs:/home/ubuntu/logs            # ログを Pi の ros2_ws/logs/ に残す(コンテナを消しても残る)
+      - ./ros2_ws/bags:/home/ubuntu/bags            # 走りの記録を Pi の ros2_ws/bags/ に残す
     device_cgroup_rules:
       - "c 166:* rmw"                           # /dev/ttyACM*
       - "c 188:* rmw"                           # /dev/ttyUSB*
