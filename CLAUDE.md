@@ -15,7 +15,7 @@
 | `ros2_ws/src/` | ROS 2(Jazzy)のパッケージ(Python)。足回りは `swerve_drive`(今は 3 輪スワーブ)、ほかに `omni_drive`、`stm_bridge`、`field_map`、`robot_nav`、`robot_gazebo` |
 | `firmware/` | STM32(Nucleo-F303K8)のプログラム(C)。設定は `motor_node_f303k8/Core/Inc/app_config.h` |
 | `docs/` | セットアップ、Raspberry Pi、困ったとき、開発の進め方など |
-| `compose.yaml` / `docker/` | Docker の設定。PC 用は `dev`、Pi 用は `drive` |
+| `compose.yaml` / `docker/` | Docker の設定。PC 用は `dev`、Pi 用は `drive`(Pi の上で開発するときは `pi-dev`) |
 
 足回りの寸法とギア比は `ros2_ws/src/swerve_drive/config/swerve.yaml` と `app_config.h` にある。変えるときは、設定画面(`drive_setup`)と同じ形を保つ(コメントや並びを壊さない)。
 

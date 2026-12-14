@@ -1,7 +1,9 @@
-# Raspberry Pi(Pi 5 / Pi 400 などの arm64)用の実行イメージ
+# Raspberry Pi(Pi 5 / Pi 4B / Pi 400 などの arm64)用のイメージ
 #
 #   builder … ros:jazzy(ros-base)で ros2_ws をビルドする。コンパイラなどはここだけに入る
-#   runtime … ros:jazzy-ros-core にビルド結果と実行時の依存だけを載せた軽量版。Pi にはこれを送る
+#   runtime … ros:jazzy-ros-core にビルド結果と実行時の依存だけを載せた軽量版。本番(drive)はこれを使う
+#   dev     … Pi の上で開発する用(#28)。コードは焼き込まず、Pi の ros2_ws を共有して、Pi で colcon build する。
+#             ビルドの道具・調べる道具(candump、htop)・Nav2 も入れる(compose.yaml の pi-dev)
 #
 # Pi 5 と Pi 400 はどちらも arm64 なので、TARGET_CPU を指定しなければ同じイメージが両方で動く。
 # TARGET_CPU=cortex-a76(Pi 5)/ cortex-a72(Pi 400)を指定すると C++ をその CPU 向けに最適化するが、
@@ -64,6 +66,59 @@ RUN chmod +x /entrypoint.sh
 # USB シリアル(/dev/ttyACM* など、dialout グループ)にもアクセスできる
 USER ubuntu
 WORKDIR /home/ubuntu
+
+ENTRYPOINT ["/entrypoint.sh"]
+CMD ["bash"]
+
+# ---- dev: Pi の上で開発する用(#28) ----
+# 本番の runtime は、コードをイメージに焼き込むので、1 行変えるたびにイメージを作り直して送り直す必要がある。
+# こちらは Pi のリポジトリの ros2_ws を共有して使うので、コードを変えたら Pi で colcon build し直すだけでよい。
+# Nav2 も入れる(Pi で自動操縦を試すため。#26)。Gazebo は PC のシミュレーション用なので入れない
+FROM ros:${ROS_DISTRO} AS dev
+ARG ROS_DISTRO
+ENV ROS_DISTRO=${ROS_DISTRO} \
+    DEBIAN_FRONTEND=noninteractive \
+    WS=/home/ubuntu/ros2_ws
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+# ビルドの道具と、調べる道具
+#   can-utils … candump / cansend(CAN の中身を見る)   htop … CPU とメモリの使い方を見る
+#   iproute2 … ip link(can0 の様子)                      nano … かんたんなエディタ
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ros-dev-tools \
+        build-essential \
+        git \
+        bash-completion \
+        can-utils \
+        htop \
+        iproute2 \
+        nano \
+    && rm -rf /var/lib/apt/lists/*
+
+# Nav2 は大きいので別の層にする(下の依存だけ変わったときに入れ直さないように)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ros-${ROS_DISTRO}-navigation2 \
+    && rm -rf /var/lib/apt/lists/*
+
+# ros2_ws のパッケージが使うもの(ビルド・実行・テスト)を入れる。src は依存を調べるためだけにコピーして、消す
+# (使うときは Pi の ros2_ws を共有するので、イメージの中には残さない)
+ARG DEV_SKIP_KEYS="ros_gz_sim ros_gz_bridge"
+COPY ros2_ws/src /tmp/src
+RUN apt-get update \
+    && (rosdep update --rosdistro ${ROS_DISTRO} || true) \
+    && rosdep install --from-paths /tmp/src --ignore-src -y --rosdistro ${ROS_DISTRO} \
+        --skip-keys "${DEV_SKIP_KEYS}" \
+    && rm -rf /var/lib/apt/lists/* /tmp/src
+
+COPY docker/entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh \
+    && echo "source /opt/ros/${ROS_DISTRO}/setup.bash" >> /home/ubuntu/.bashrc \
+    && echo '[ -f ${WS}/install/setup.bash ] && source ${WS}/install/setup.bash' >> /home/ubuntu/.bashrc
+
+# runtime と同じく ubuntu(UID 1000)で動かす。Pi の最初のユーザーも UID 1000 なので、
+# Pi の ros2_ws に colcon build でできる build/・install/ の持ち主が、Pi のユーザーのままになる
+USER ubuntu
+WORKDIR ${WS}
 
 ENTRYPOINT ["/entrypoint.sh"]
 CMD ["bash"]

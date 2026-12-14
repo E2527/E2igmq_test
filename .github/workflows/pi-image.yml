@@ -1,13 +1,22 @@
 name: Pi image
 
-# Raspberry Pi 用(arm64)の実行イメージを作って GitHub のイメージ置き場(ghcr.io)に公開する。
+# Raspberry Pi 用(arm64)のイメージを作って GitHub のイメージ置き場(ghcr.io)に公開する。
 # Pi では docker/pi/pull-image.sh を実行するだけで最新のイメージを取ってこられる(docs/raspberry_pi.md)。
+#   runtime … 本番用(drive)。タグは jazzy と jazzy-<コミットID>
+#   dev     … Pi の上で開発する用(pi-dev、#28)。タグは jazzy-pi-dev(pull-image.sh dev)
+# PR では、作れるかだけを確かめる(公開はしない)
 on:
   push:
     branches: [main]
     paths:
       - ros2_ws/src/**
       - docker/Dockerfile.pi
+      - docker/entrypoint.sh
+      - .github/workflows/pi-image.yml
+  pull_request:
+    paths:
+      - docker/Dockerfile.pi
+      - docker/entrypoint.sh
       - .github/workflows/pi-image.yml
   workflow_dispatch:   # Actions の画面から手動でも作れる
 
@@ -16,21 +25,42 @@ permissions:
   packages: write      # ghcr.io にイメージを置くため
 
 concurrency:
-  group: pi-image
+  # main の公開と PR の確認が、おたがいを取り消さないように分ける
+  group: pi-image-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
     # arm64 のマシンで作るので、qemu を使うより速い
     runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: runtime
+            tags: jazzy jazzy-${{ github.sha }}
+            description: Raspberry Pi (arm64) runtime image
+          - target: dev
+            tags: jazzy-pi-dev
+            description: Raspberry Pi (arm64) development image
+    name: build (${{ matrix.target }})
+    env:
+      PUSH: ${{ github.event_name != 'pull_request' }}
     steps:
       - uses: actions/checkout@v5
       - name: Image name
         id: name
-        # ghcr.io のイメージ名は小文字でないといけない
-        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}/ros2" >> "$GITHUB_OUTPUT"
+        # ghcr.io のイメージ名は小文字でないといけない。タグは「イメージ名:タグ」の行にする
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/ros2"
+          {
+            echo 'tags<<EOF'
+            for tag in ${{ matrix.tags }}; do echo "$image:$tag"; done
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
+        if: env.PUSH == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -40,14 +70,13 @@ jobs:
         with:
           context: .
           file: docker/Dockerfile.pi
-          target: runtime
+          target: ${{ matrix.target }}
           platforms: linux/arm64
-          push: true
-          tags: |
-            ${{ steps.name.outputs.image }}:jazzy
-            ${{ steps.name.outputs.image }}:jazzy-${{ github.sha }}
+          push: ${{ env.PUSH == 'true' }}
+          tags: ${{ steps.name.outputs.tags }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.description=Raspberry Pi (arm64) runtime image
-          cache-from: type=gha,scope=pi-image
-          cache-to: type=gha,scope=pi-image,mode=max
+            org.opencontainers.image.description=${{ matrix.description }}
+          # runtime は前と同じ置き場(pi-image)を使い続ける(作り直しが速いまま)
+          cache-from: type=gha,scope=${{ matrix.target == 'dev' && 'pi-image-dev' || 'pi-image' }}
+          cache-to: type=gha,scope=${{ matrix.target == 'dev' && 'pi-image-dev' || 'pi-image' }},mode=max

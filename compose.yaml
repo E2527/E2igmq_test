@@ -72,7 +72,7 @@ services:
       CI_SIM_PRESET: ${CI_SIM_PRESET:-}   # 計算の重さの組み合わせ(空なら標準)
     command: /root/ros2_ws/ci_sim_check.sh
 
-  # 実機(Pi 5 / Pi 400)用: ビルド済みの軽量イメージ(GUI・コンパイラなし、ubuntu ユーザーで動く)
+  # 実機(Pi 5 / Pi 4B / Pi 400)用: ビルド済みの軽量イメージ(GUI・コンパイラなし、ubuntu ユーザーで動く)
   runtime:
     build:
       context: .
@@ -114,6 +114,35 @@ services:
     group_add:
       - dialout                                 # ubuntu ユーザーでシリアルポートを開けるように
     profiles: ["robot"]
+
+  # Pi の上で開発する用(#28)。Pi のリポジトリの ros2_ws を共有して、Pi で colcon build して試す
+  # (本番の drive はコードをイメージに焼き込むので、コードを変えるたびにイメージを作り直す必要がある)
+  #   ./docker/pi/pull-image.sh dev   … イメージを取ってくる(GitHub が作る)
+  #   ./docker/pi/dev.sh              … 起動して中に入る(docs/raspberry_pi.md の「Pi の上で開発する」)
+  # drive と同時に動かすと、同じ STM32 を取り合うので、dev.sh は drive が動いていたら止めるか聞く
+  pi-dev:
+    image: robocon/ros2:jazzy-pi-dev
+    container_name: ros_pi_dev
+    network_mode: host
+    ipc: host
+    stdin_open: true
+    tty: true
+    restart: "no"
+    environment:
+      <<: *ros-network
+      STM_INTERFACE: ${STM_INTERFACE:-}         # 空なら bridge.yaml の can_interface(can0)
+      ROBOT_CONFIG_DIR: /home/ubuntu/ros2_ws/robot_config   # drive と同じ場所(Pi の ros2_ws/robot_config/)
+      ROBOT_LOG_DIR: /home/ubuntu/ros2_ws/logs
+      ROBOT_BAG_DIR: /home/ubuntu/ros2_ws/bags
+    volumes:
+      - /dev:/dev
+      - ./ros2_ws:/home/ubuntu/ros2_ws          # Pi のリポジトリの ros2_ws(ここで colcon build する)
+    device_cgroup_rules:
+      - "c 166:* rmw"                           # /dev/ttyACM*
+      - "c 188:* rmw"                           # /dev/ttyUSB*
+    group_add:
+      - dialout                                 # ubuntu ユーザーでシリアルポートを開けるように
+    profiles: ["pi-dev"]
 
   # STM32 と ROS 2 トピックを中継するだけ(STM32 1 枚の動作確認用。足回りは上の drive が自分で起動する)
   #   CAN:        can0 を Pi 側で up にしておく(docker/pi/80-can.network)。network_mode: host なのでそのまま見える
