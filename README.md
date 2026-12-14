@@ -77,6 +77,7 @@ git pull origin main      # 最新にする
 | IMU(ジャイロ)をオドメトリと合わせて試す | `./sim.sh imu` |
 | 物理と LiDAR を Gazebo にまかせる(重い。Gazebo が入っているときだけ) | `./sim.sh gz`(画面なしは `./sim.sh gznogui`) |
 | 実機を PC から操縦する(ロボットコンソール) | `./console.sh` |
+| LAN ケーブルでつないだ Pi に入る | `./pi.sh`([docs/raspberry_pi.md](docs/raspberry_pi.md#pc-と-lan-ケーブルでつなぐルーターも-wi-fi-もいらない)) |
 | ギア比と寸法の設定画面 | `ros ros2 run swerve_drive drive_setup` |
 | フィールドの形を編集する画面 | `ros ros2 run field_map field_editor` |
 | コンテナ(開発環境)の中に入る | `ros` |
@@ -99,6 +100,7 @@ e2igmq_test/
 ├── sim.sh                 … シミュレーションを起動する(シミュレーター)
 ├── console.sh             … 実機を操縦する(ロボットコンソール)
 ├── replay.sh              … 走りの記録を流して、ロボットコンソールで見直す
+├── pi.sh                  … LAN ケーブルでつないだ Raspberry Pi に入る(共有・中継の許可・ssh)
 ├── compose.yaml           … Docker のコンテナの設定(PC 用の dev、Pi 用の drive など)
 ├── docker/                … Docker のイメージの作り方(PC 用 / Pi 用)
 ├── ros2_ws/logs/          … デバッグ用のログ(起動すると自動でたまる。git には入れない)
