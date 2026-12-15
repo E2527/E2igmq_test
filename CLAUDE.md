@@ -32,6 +32,7 @@
 |---|---|
 | シミュレーション | `./sim.sh`(`omni` / `fw` / `nav` / `check` / `rviz` / `joy` を付けられる) |
 | 実機を操縦する | `./console.sh` |
+| LAN ケーブルでつないだ Pi に入る | `./pi.sh`(共有・中継の許可・Pi を探す・ssh をまとめてやる) |
 | テストを全部(CI の amd64 と同じ) | `docker compose run --rm build` |
 | STM32 のテスト(CI の firmware と同じ) | `ros make -C /root/firmware/stm32_can/test` |
 | STM32 をビルドする | `ros make -C /root/firmware/motor_node_f303k8 APP=swerve -j4` |

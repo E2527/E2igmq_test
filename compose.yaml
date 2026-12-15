@@ -5,6 +5,7 @@
 #   ROS_DOMAIN_ID=42
 #   ROS_STATIC_PEERS=192.168.0.10   # Wi-Fi でマルチキャストが届かないときだけ。相手の IP アドレス
 #   DRIVE=omni                      # Pi の drive でオムニホイールの足回りを使うとき(既定は swerve)
+#   PI_USER=pi                      # PC の ./pi.sh で LAN ケーブルの Pi に入るときのユーザー名(PC の .env だけ)
 
 x-ros-network: &ros-network
   ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
