@@ -71,6 +71,25 @@ make LINK=uart APP=led flash      # ビルドして書き込む(ビルドの指�
 
 最後に `** Verified OK **` と出れば成功です。`Error: open failed` は ST-LINK が見えていない(USB をつなぐ / attach する)、消去や書き込みに失敗するときは `make flash OPENOCD_RESET=connect_assert_srst`(リセットしながらつなぐ)を試します。
 
+- **Pi と USB ケーブルでつなぐなら、`LINK=uart` を必ず付けます**(例:`make APP=swerve LINK=uart NODE_ID=1 flash`)。付けないと CAN 用のプログラムになり、USB には何も送りません(Pi の `stm_bridge` のログが `stm1: 0` のまま)。
+- ビルドの名前は、付けた指定でフォルダが分かれます(`build/node1-uart-swerve/` など)。
+
+### ファイルをコピーして書き込む(`make flash` で書き込めないとき)
+
+Nucleo を PC につなぐと、**USB メモリのようなドライブ**(`NODE_F303K8`)として見えます。ここに `.bin` をコピーするだけで書き込めます(ST-LINK が自分で書き込む。openocd は使わない)。
+
+`make flash` が `Error: error writing to flash at address 0x08000000` で失敗したことがあり(フラッシュを全部消しても同じ)、このやり方では書き込めました。
+
+```bash
+# PC(Fedora)のホストで。ビルドは今までどおり(make ... -j4 か、失敗した make ... flash のビルド分がそのまま使える)
+udisksctl mount -b /dev/sdX            # ドライブが開いていなければマウントする(sdX は lsblk で NODE_F303K8 のもの)
+cp ~/e2igmq_test/firmware/motor_node_f303k8/build/node1-uart-swerve/motor_node.bin /run/media/$USER/NODE_F303K8/
+```
+
+- コピーすると LD1 が点滅して書き込みます。**終わるまで USB を抜かない**。終わるとドライブが一度消えて、また出てきます。
+- 成功すると LD3 が点滅します([LED の意味](#led-の意味))。失敗するとドライブに `FAIL.TXT` ができるので、中身を見ます。
+- `.bin` は、作ったフォルダ(`build/node1-uart-swerve/` など)のものを選びます。ちがう ID や CAN 用のものをコピーしないように気をつけます。
+
 ## USB シリアルで PC とつなぐ(CAN の部品がないとき)
 
 Nucleo の USB には ST-LINK が入っていて、書き込みだけでなく USB シリアル(仮想 COM ポート)にもなります。STM32 の USART2(PA2 / PA15)がこれにつながっているので、**USB ケーブル 1 本で**、CAN と同じ中身の通信ができます。

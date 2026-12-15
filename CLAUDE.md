@@ -36,7 +36,8 @@
 | テストを全部(CI の amd64 と同じ) | `docker compose run --rm build` |
 | STM32 のテスト(CI の firmware と同じ) | `ros make -C /root/firmware/stm32_can/test` |
 | STM32 をビルドする | `ros make -C /root/firmware/motor_node_f303k8 APP=swerve -j4` |
-| STM32 に書き込む | `ros make -C /root/firmware/motor_node_f303k8 APP=swerve NODE_ID=1 flash` |
+| STM32 に書き込む(CAN でつなぐとき) | `ros make -C /root/firmware/motor_node_f303k8 APP=swerve NODE_ID=1 flash` |
+| STM32 に書き込む(USB シリアルでつなぐとき) | `ros make -C /root/firmware/motor_node_f303k8 APP=swerve LINK=uart NODE_ID=1 flash`。**`LINK=uart` がないと USB に何も送らない**(Pi の `stm_bridge` で `stm1: 0`)。`flash` が `error writing to flash` で失敗したら、`build/node1-uart-swerve/motor_node.bin` を Nucleo のドライブ(`NODE_F303K8`)にコピーして書き込む([firmware の README](firmware/motor_node_f303k8/README.md#書き込み)) |
 | デバッグ用のログ | `ros2_ws/logs/`(見方は [ros2_ws/logs/README.md](ros2_ws/logs/README.md)) |
 | 走りの記録を見直す | `./replay.sh latest`(記録はコンソールの「⏺ 記録」。[ros2_ws/bags/README.md](ros2_ws/bags/README.md)) |
 
