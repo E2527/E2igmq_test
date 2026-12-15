@@ -81,7 +81,7 @@ git pull origin main      # 最新にする
 | ギア比と寸法の設定画面 | `ros ros2 run swerve_drive drive_setup` |
 | フィールドの形を編集する画面 | `ros ros2 run field_map field_editor` |
 | コンテナ(開発環境)の中に入る | `ros` |
-| STM32 に書き込む | `ros make -C /root/firmware/motor_node_f303k8 APP=swerve NODE_ID=1 flash` |
+| STM32 に書き込む | `ros make -C /root/firmware/motor_node_f303k8 APP=swerve NODE_ID=1 flash`(USB シリアルでつなぐなら `LINK=uart` も付ける) |
 | テストを全部動かす | `docker compose run --rm build` |
 | デバッグ用のログを見る(起動すると自動で残る) | `tail -f ros2_ws/logs/sim_*.log` など。見方は [ros2_ws/logs/README.md](ros2_ws/logs/README.md)。おかしな動きを見たら、コンソールの「📝 ログに印」 |
 | 走りを記録する・あとで見直す | コンソールの「⏺ 記録」で記録 → `./replay.sh latest` で流して見る([ros2_ws/bags/README.md](ros2_ws/bags/README.md)) |

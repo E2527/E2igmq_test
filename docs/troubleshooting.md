@@ -42,6 +42,9 @@
 | `/dev/ttyACM0` がない | WSL に USB を渡していない(上)。Linux なら USB を挿し直す |
 | Fedora で USB シリアルがすぐ切れる | ModemManager が横取りしている → `sudo systemctl disable --now ModemManager` |
 | 書き込めたか分からない | Nucleo の LED の意味を見る([firmware の README の「LED の意味」](../firmware/motor_node_f303k8/README.md#led-の意味)) |
+| LD3(緑)が消えたまま | このリポジトリのプログラムが入っていない(このリポジトリのプログラムなら、必ず点滅する)→ 書き込み直す |
+| Pi の `stm_bridge` が `serial:/dev/ttyACM0 を開きました` のあと `stm1: 0`(状態が届かない) | USB シリアル版を書き込んでいない → `LINK=uart` を付けて書き込む。`NODE_ID` が `bridge.yaml` の `device_ids` と同じかも見る。USB に何か来ているかは、`stm_bridge` を止めて `stty -F /dev/ttyACM0 115200 raw; timeout 3 cat /dev/ttyACM0 \| od -A n -t x1 \| head`(何も出なければ STM32 は USB に送っていない) |
+| `make flash` が `Error: error writing to flash at address 0x08000000` | `.bin` を Nucleo のドライブ(`NODE_F303K8`)にコピーして書き込む([firmware の README](../firmware/motor_node_f303k8/README.md#ファイルをコピーして書き込むmake-flash-で書き込めないとき)) |
 | STM32CubeProgrammer で消去・書き込みに失敗する | Mode を **Under reset** にして接続 → **Full chip erase** → 「プログラミング前のフラッシュ消去をスキップする」のチェックを外して書き込む |
 | `make` で何も起きない / `cp` が失敗する | 打っている場所を確認(コンテナの中で `make -C /root/firmware/motor_node_f303k8`)。`firmware/lib` が空なら、ホストで `git submodule update --init` |
 
