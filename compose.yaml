@@ -104,6 +104,10 @@ services:
       ROBOT_CONFIG_DIR: /home/ubuntu/robot_config   # ロボットコンソールの「設定」タブで保存した設定
       ROBOT_LOG_DIR: /home/ubuntu/logs              # デバッグ用のログ(log_recorder。robot_*.log)
       ROBOT_BAG_DIR: /home/ubuntu/bags              # 走りの記録(bag_recorder。robot_*)
+      # Pi では、同じ機械の中の通信に共有メモリ(/dev/shm)を使うと、あとから起動したノード
+      # (保存係が使う設定の読み書き、docker compose exec の ros2 など)と話せないことがあった。
+      # ネットワーク(UDP)だけで話すようにする(PC の dev はそのまま)。docs/troubleshooting.md
+      FASTDDS_BUILTIN_TRANSPORTS: UDPv4
     volumes:
       - /dev:/dev
       - ./ros2_ws/robot_config:/home/ubuntu/robot_config   # イメージを作り直さずに設定を変える
@@ -135,6 +139,7 @@ services:
       ROBOT_CONFIG_DIR: /home/ubuntu/ros2_ws/robot_config   # drive と同じ場所(Pi の ros2_ws/robot_config/)
       ROBOT_LOG_DIR: /home/ubuntu/ros2_ws/logs
       ROBOT_BAG_DIR: /home/ubuntu/ros2_ws/bags
+      FASTDDS_BUILTIN_TRANSPORTS: UDPv4         # 共有メモリを使わない(drive と同じ理由)
     volumes:
       - /dev:/dev
       - ./ros2_ws:/home/ubuntu/ros2_ws          # Pi のリポジトリの ros2_ws(ここで colcon build する)
@@ -158,6 +163,7 @@ services:
     environment:
       <<: *ros-network
       STM_INTERFACE: ${STM_INTERFACE:-}         # 空なら bridge.yaml の can_interface(can0)
+      FASTDDS_BUILTIN_TRANSPORTS: UDPv4         # 共有メモリを使わない(drive と同じ理由)
     volumes:
       - /dev:/dev                               # USB を挿し直しても見えるように
     device_cgroup_rules:

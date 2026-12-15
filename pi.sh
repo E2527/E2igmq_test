@@ -7,7 +7,9 @@
 #   ./pi.sh off        … 共有をやめて、足した中継の許可も消す
 #
 # やること(docs/raspberry_pi.md の「PC と LAN ケーブルでつなぐ」と同じ):
-#   1. 有線 LAN を「ほかのコンピューターと共有」にする(pi-share。なければ聞いてから作る)
+#   1. 有線 LAN を「ほかのコンピューターと共有」にする(pi-share。なければ聞いてから作る)。
+#      その口だけファイアウォールの trusted ゾーンに入れる(Fedora は共有した口を nm-shared ゾーンに
+#      入れて、ROS 2 の通信を止めるため。Wi-Fi のファイアウォールはそのまま)
 #   2. Docker が中継を止めているので、有線 LAN の通信だけ通す(sudo。PC を再起動すると消えるので毎回見る)
 #   3. Pi に配った IP アドレス(10.42.0.x)を探す(起動の途中なら、2 分まで待つ)
 #   4. ssh で入る
@@ -53,7 +55,23 @@ share_up() {
         echo "PC のインターネット(Wi-Fi)はそのまま使えます。LAN の口だけ、Pi 用になります。"
         read -r -p "作りますか? [y/N] " answer
         case "$answer" in y | Y) ;; *) echo "やめました" >&2; exit 1 ;; esac
-        nmcli connection add type ethernet ifname "$iface" con-name "$CON" ipv4.method shared >/dev/null
+        nmcli connection add type ethernet ifname "$iface" con-name "$CON" ipv4.method shared \
+            connection.zone trusted >/dev/null
+    fi
+    # 前に作った pi-share は、ゾーンが trusted でないことがある(ROS 2 で Pi のノードが見えない)
+    local zone
+    zone=$(nmcli -g connection.zone connection show "$CON")
+    if [ "$zone" != trusted ]; then
+        echo "共有の口($iface)のファイアウォールのゾーンが「${zone:-既定}」なので、ROS 2 の通信が止められます。"
+        echo "この口だけ trusted(全部通す)にします。Wi-Fi のファイアウォールは変わりません。"
+        read -r -p "変えますか? [y/N] " answer
+        case "$answer" in
+            y | Y)
+                nmcli connection modify "$CON" connection.zone trusted
+                nmcli connection down "$CON" >/dev/null 2>&1 || true   # 下でつなぎ直して効かせる
+                ;;
+            *) echo "変えずに進みます(PC から Pi の ROS 2 のノードが見えないかもしれません)" >&2 ;;
+        esac
     fi
     local active
     active=$(nmcli -t -f GENERAL.CONNECTION device show "$iface" | cut -d: -f2-)
