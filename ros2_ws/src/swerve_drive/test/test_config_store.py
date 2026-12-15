@@ -41,7 +41,7 @@ class FakeClient:
 
 
 def value(v):
-    """ParameterValue の整数を作る."""
+    """整数の設定の値(ParameterValue)を作る."""
     from rcl_interfaces.msg import ParameterType, ParameterValue
     return ParameterValue(type=ParameterType.PARAMETER_INTEGER, integer_value=v)
 
