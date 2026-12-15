@@ -133,6 +133,7 @@ Pi の準備(更新、Docker、イメージを取ってくる)は、全部この
 ```
 
 - 最初の 1 回は、共有の設定(`pi-share`)を作ってよいかと、Pi のユーザー名を聞きます(ユーザー名は `.env` の `PI_USER` に書いておきます)。
+- 共有の口だけ、ファイアウォールの `trusted` ゾーンに入れます。Fedora は共有した口を `nm-shared` ゾーンに入れて、`ssh` は通すのに ROS 2 の通信を止めるためです(前に作った `pi-share` なら、変えてよいか聞きます。Wi-Fi のファイアウォールは変わりません)。
 - 中継の許可に `sudo` を使うので、PC のパスワードを聞かれることがあります。
 - Pi の電源を入れたばかりなら、見つかるまで 2 分まで待ちます。
 - どこからでも使えるように、`~/.zshrc` に `alias pi="$HOME/e2igmq_test/pi.sh"` を書いておくと便利です。
@@ -143,7 +144,7 @@ Pi の準備(更新、Docker、イメージを取ってくる)は、全部この
 # PC(Fedora)で: 有線 LAN の名前を調べる(TYPE が ethernet のもの。例: enp0s31f6)
 nmcli device
 # PC で: 有線 LAN を共有にする(最初の 1 回だけ作る。ネットワークの設定が変わる)
-nmcli connection add type ethernet ifname <有線LANの名前> con-name pi-share ipv4.method shared
+nmcli connection add type ethernet ifname <有線LANの名前> con-name pi-share ipv4.method shared connection.zone trusted
 nmcli connection up pi-share
 ```
 

@@ -28,7 +28,9 @@
 | シミュレーションでロボットが動かない | コンソールのウィンドウをクリックしてから W A S D。コンソールの「停止」が押されていないか |
 | 自動操縦のゴールが全部断られる(ログに `Action server is inactive`) | Nav2 の部品が落ちて、起動し直している途中 → 20〜30 秒待つ。ログで `process has died` の少し前に何をしたかを見る([robot_nav の README](../ros2_ws/src/robot_nav/README.md#しくみ)) |
 | シミュレーション(とくに `./sim.sh nav`)が重い・画面がカクカクする | 自動操縦の MPPI と AMCL の計算が重い → シミュレーターの「シミュレーション」タブの「**計算の重さ**」で「おすすめ(軽い)」を選んで保存し、`./sim.sh` を起動し直す。実機の設定は `drive_setup` の「自動操縦の計算の重さ」([swerve_drive の README](../ros2_ws/src/swerve_drive/README.md#計算の重さを変えるpc-が重いとき)) |
-| PC と Pi でトピックが見えない | `.env` の `ROS_DOMAIN_ID` が両方で同じか、同じ Wi-Fi か、Fedora のファイアウォール([setup.md](setup.md#b-linuxfedoraubuntu-など)) |
+| PC と Pi でトピックが見えない | `.env` の `ROS_DOMAIN_ID` が両方で同じか、同じ Wi-Fi か、Fedora のファイアウォール([setup.md](setup.md#b-linuxfedoraubuntu-など))。**LAN ケーブルで共有しているとき**は、Fedora が共有の口を `nm-shared` ゾーンに入れて、`ssh` は通るのに ROS 2 だけ止めることがある → `./pi.sh` を使う(その口だけ `trusted` にするか聞く)。手でやるなら `nmcli connection modify pi-share connection.zone trusted` → `nmcli connection up pi-share` |
+| PC からは Pi のノードが見えるのに、「設定」タブの「保存」が「保存を頼みました…」のまま / Pi で `ros2 param get` が `Node not found` | Pi のコンテナの中で、共有メモリ(`/dev/shm`)を使う通信がうまくいかず、あとから起動したノードと話せていない → `compose.yaml` の `drive` に `FASTDDS_BUILTIN_TRANSPORTS: UDPv4` があるか(`git pull` して `docker compose --profile robot up -d drive`)。試しに付けた `compose.override.yaml` があれば消してよい |
+| Pi で `docker compose exec drive ros2 ...` が `executable file not found` | `exec` は ROS の設定を読まない → `docker compose --profile robot exec drive /entrypoint.sh ros2 node list` のように `/entrypoint.sh` を前に付ける |
 
 ## USB・STM32
 
