@@ -31,6 +31,7 @@
 | PC と Pi でトピックが見えない | `.env` の `ROS_DOMAIN_ID` が両方で同じか、同じ Wi-Fi か、Fedora のファイアウォール([setup.md](setup.md#b-linuxfedoraubuntu-など))。**LAN ケーブルで共有しているとき**は、Fedora が共有の口を `nm-shared` ゾーンに入れて、`ssh` は通るのに ROS 2 だけ止めることがある → `./pi.sh` を使う(その口だけ `trusted` にするか聞く)。手でやるなら `nmcli connection modify pi-share connection.zone trusted` → `nmcli connection up pi-share` |
 | PC からは Pi のノードが見えるのに、「設定」タブの「保存」が「保存を頼みました…」のまま / Pi で `ros2 param get` が `Node not found` | Pi のコンテナの中で、共有メモリ(`/dev/shm`)を使う通信がうまくいかず、あとから起動したノードと話せていない → `compose.yaml` の `drive` に `FASTDDS_BUILTIN_TRANSPORTS: UDPv4` があるか(`git pull` して `docker compose --profile robot up -d drive`)。試しに付けた `compose.override.yaml` があれば消してよい |
 | Pi で `docker compose exec drive ros2 ...` が `executable file not found` | `exec` は ROS の設定を読まない → `docker compose --profile robot exec drive /entrypoint.sh ros2 node list` のように `/entrypoint.sh` を前に付ける |
+| Pi で `drive` を止めるのに 10 秒ほどかかり、`docker ps -a` に `Exited (137)` と出る | 止める合図(SIGTERM)を `ros2 launch` が無視して、強制終了になっている(走りの記録が最後まで書かれないことがある)→ `compose.yaml` の `drive` に `stop_signal: SIGINT` があるか(`git pull` して `docker compose --profile robot up -d drive` でコンテナを作り直す)。正しく止まると `Exited (0)` になる |
 
 ## USB・STM32
 
