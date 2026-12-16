@@ -27,14 +27,24 @@ push したら GitHub で **Pull Request(PR)** を作ります。
 
 ## CI(自動テスト)で何をしているか
 
-`.github/workflows/docker-ros2.yml` で、push と PR のたびに次の 4 つが動きます。
+`.github/workflows/docker-ros2.yml` で、push と PR のたびに次の 5 つが動きます。
 
 | ジョブ | やること | 手元で同じことをするには |
 |---|---|---|
-| amd64 | PC 用のイメージを作り、`colcon build` と `colcon test`(ROS 2 のテストとコードの書き方チェック) | `docker compose run --rm build` |
+| dev-image | 開発用のイメージを用意する(下の「[イメージの使い回し](#イメージの使い回し)」)。amd64 と simcheck は、これが終わってから動く | (CI だけで使う) |
+| amd64 | 開発用のイメージで、`colcon build` と `colcon test`(ROS 2 のテストとコードの書き方チェック) | `docker compose run --rm build` |
 | firmware | STM32 のコードを PC でテストし、全部の組み合わせ(`APP=` / `LINK=uart` など)でビルドする | `ros make -C /root/firmware/stm32_can/test` |
 | arm64 | Pi 用のイメージが作れるか確かめる | (重いので CI に任せてよい) |
 | simcheck | 自動操縦の動作チェック(16 ケース)を、スワーブとオムニのシミュレーターで画面なしで走らせる(計算の重さは「おすすめ(軽い)」)。結果とログは、Actions の画面の「Artifacts」から取り出せる。CI の機械で安定するか見ている間は、不合格でも赤 ❌ にしない(`continue-on-error`)ので、結果は自分でのぞく | `docker compose run --rm simcheck`(10 分くらい。オムニは後ろに `/root/ros2_ws/ci_sim_check.sh omni`) |
+
+### イメージの使い回し
+
+開発用のイメージは、部品(ROS 2、MoveIt、Nav2 など)だけで約 900 MB をダウンロードするので、毎回作ると時間がかかります。
+そこで、`dev-image` が 1 回だけ作って GitHub のイメージ置き場(ghcr.io)に置き、ほかのジョブは取ってくるだけにしています(`docker/ci/dev-image.sh`)。
+
+- **作り直すのは**、`docker/Dockerfile`・`docker/entrypoint.sh`・`package.xml` を変えたときと、週が変わったとき(ROS 2 や Ubuntu の更新を取り込むため)だけです。そのときの CI は、いつもより時間がかかります。
+- 取ってこられないとき(フォークからの PR など)は、今までどおりそのジョブの中で作るので、CI は止まりません。
+- イメージのタグは `ci-dev-週-部品の値` です。古いものは自動では消えないので、たまったら GitHub の Packages の画面で消します(`jazzy` や `jazzy-pi-dev` は Pi が使うので**消さない**)。
 
 ### Python の書き方のルール(CI で止まりやすいところ)
 
