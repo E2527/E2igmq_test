@@ -98,6 +98,9 @@ services:
     # IMU を使うかは swerve.yaml / omni.yaml の use_imu(drive_setup の「IMU を使う」)。IMU=true / false が優先
     # (IMU のドライバーも起動しておく。ros2_ws/src/robot_nav/README.md の「IMU」)
     command: ros2 launch ${DRIVE:-swerve}_drive ${DRIVE:-swerve}.launch.py imu:=${IMU:-auto}
+    # 止めるときは Ctrl + C と同じ合図(SIGINT)を送る。ふつうの合図(SIGTERM)だと ros2 launch が無視して、
+    # 待ち時間のあと強制終了になり、走りの記録やログが最後まで書かれないことがある
+    stop_signal: SIGINT
     environment:
       <<: *ros-network
       STM_INTERFACE: ${STM_INTERFACE:-}         # 空なら bridge.yaml の can_interface(can0)
@@ -160,6 +163,7 @@ services:
     ipc: host
     restart: unless-stopped
     command: ros2 launch stm_bridge bridge.launch.py
+    stop_signal: SIGINT    # Ctrl + C と同じ合図で止める(drive と同じ理由)
     environment:
       <<: *ros-network
       STM_INTERFACE: ${STM_INTERFACE:-}         # 空なら bridge.yaml の can_interface(can0)
