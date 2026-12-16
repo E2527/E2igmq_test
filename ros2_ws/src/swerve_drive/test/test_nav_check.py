@@ -372,3 +372,29 @@ def test_exit_code_for_ci():
     # 1 つも合格していない(全部飛ばした・何も走らなかった)のは、合格にしない
     assert nc.exit_code([skip]) == nc.EXIT_FAILED
     assert nc.exit_code([]) == nc.EXIT_FAILED
+
+
+def test_visited_by_map_pose_when_slipping():
+    # タイヤが滑って、本当の位置は経由地点から 0.4 m 外を通ったが、地図上の位置(AMCL)は
+    # 0.1 m を通った(コンソールは地図上の位置で次へ進む)→ 通ったと数える(ケース 15)
+    targets = [(2.0, 0.0, 0.0), (0.0, 0.0, math.pi)]
+    judge = nc.MotionJudge(targets)
+    judge.update(0.0, (2.0, 0.4, 0.0), (2.0, 0.1, 0.0))
+    assert judge.missed() == []
+
+
+def test_not_visited_when_far_even_if_map_says_so():
+    # 本当の位置が VISIT_TRUTH_MAX_M より遠ければ、地図上の位置が近くても数えない
+    targets = [(2.0, 0.0, 0.0), (0.0, 0.0, math.pi)]
+    judge = nc.MotionJudge(targets)
+    judge.update(0.0, (2.0, nc.VISIT_TRUTH_MAX_M + 0.05, 0.0), (2.0, 0.0, 0.0))
+    assert judge.missed() == [1]
+    judge.update(0.1, (2.0, 0.4, 0.0))      # 地図上の位置がなければ、本当の位置だけで見る
+    assert judge.missed() == [1]
+
+
+def test_visited_helper():
+    assert nc.visited(0.2, None, (0.0, 0.0))
+    assert not nc.visited(0.4, None, (0.0, 0.0))
+    assert nc.visited(0.4, (0.25, 0.0, 0.0), (0.0, 0.0))
+    assert not nc.visited(0.4, (0.35, 0.0, 0.0), (0.0, 0.0))

@@ -42,6 +42,11 @@ STUCK_S = 8.0               # この時間 …
 STUCK_M = 0.15              # … これしか動かず、
 STUCK_RAD = 0.3             # … これしか回らなければ「立ち往生」
 VISIT_M = 0.30              # 経由地点をこの距離まで通ったら「通った」
+# 地図上の位置(AMCL)で通ったときも「通った」とする。ただし本当の位置がこれより遠ければ数えない。
+# コンソールは地図上の位置で「通った」と決めて次の点へ進む(console_state.PASS_RADIUS)ので、本当の位置
+# だけで見ると、タイヤが滑って位置が 0.2〜0.3 m ずれたとき(ケース 15)に「通らなかった」と判定していた。
+# 位置のずれそのものは、DRIFT_M・LOST_M で別に見ている
+VISIT_TRUTH_MAX_M = 0.60
 GOAL_M = 0.30               # 最後に、ゴールからこれ以内なら合格
 GOAL_DEG = 10.0             # 向きも見るケースは、これ以内なら合格
 STOP_S = 1.0                # 「止まらない」ケース: 折り返す点の近くで、これ以上止まったら不合格
@@ -369,6 +374,20 @@ def angle_diff(a, b):
 
 # ---- 動きの見分け ----
 
+def visited(truth_dist, map_pose, target):
+    """
+    経由地点を「通った」か.
+
+    本当の位置で VISIT_M 以内、または、地図上の位置で VISIT_M 以内(本当の位置も VISIT_TRUTH_MAX_M
+    以内)なら通った。地図上の位置で見るのは、コンソールが地図上の位置で次の点へ進むため(VISIT_M の説明)。
+    """
+    if truth_dist <= VISIT_M:
+        return True
+    if map_pose is None or truth_dist > VISIT_TRUTH_MAX_M:
+        return False
+    return math.hypot(map_pose[0] - target[0], map_pose[1] - target[1]) <= VISIT_M
+
+
 class MotionJudge:
     """本当の位置を受け取り、折り返しの回数・立ち往生・経由地点を通ったかを数える."""
 
@@ -391,15 +410,15 @@ class MotionJudge:
         self.next_target = 0
         self.min_dist = [math.inf] * len(self.targets)
 
-    def update(self, t, pose):
-        """本当の位置を 1 回分入れて、経由地点・反転・止まり・行き詰まりを数える."""
+    def update(self, t, pose, map_pose=None):
+        """本当の位置(と地図上の位置)を 1 回分入れて、経由地点・反転・止まり・行き詰まりを数える."""
         x, y, yaw = pose
         # 経由地点を順に通ったか(最後のゴールは、終わったときに見る)
         while self.next_target < len(self.targets) - 1:
             tx, ty, _ = self.targets[self.next_target]
             d = math.hypot(x - tx, y - ty)
             self.min_dist[self.next_target] = min(self.min_dist[self.next_target], d)
-            if d > VISIT_M:
+            if not visited(d, map_pose, (tx, ty)):
                 break
             self.next_target += 1
         # 進む向きが反対になった回数
@@ -734,7 +753,7 @@ class CheckRunner:
         if waiting:
             self.judge.clear_history()
         else:
-            self.judge.update(now, snap.truth)
+            self.judge.update(now, snap.truth, snap.map_pose)
         elapsed = now - self.started
         # 地図上の位置(AMCL)が、本当の位置からずれすぎていないか
         (tx, ty, tyaw), (mx, my, myaw) = snap.truth, snap.map_pose
