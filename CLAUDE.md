@@ -21,9 +21,14 @@
 
 ## 環境
 
-- PC は Fedora、シェルは **zsh**。リポジトリは `~/e2igmq_test`。
+- PC は Fedora(ThinkPad T480)、シェルは **zsh**。リポジトリは `~/e2igmq_test`。
+  - zsh は、行の途中の `#` をコメントにしない。人に渡すコマンドには、行の途中に `#` のコメントを書かない。
+    `<名前>` のような書き方も、zsh ではリダイレクトになるので、実際の値を入れて渡すか、別の行で説明する。
+- Raspberry Pi は 4B(8GB)、Raspberry Pi OS Lite 64bit(Debian 13 trixie)。PC と LAN ケーブルでつなぐ(`./pi.sh`)。
+  Pi のユーザー名は `.env` の `PI_USER` にある(ここには書かない)。
 - ROS 2 は Docker のコンテナの中で動く。ホストからは `ros <コマンド>`(`./dev.sh` の短い名前)で、コンテナの中で実行する。
   コンテナの中(`root@...#`)では `ros` を付けない。コンテナの中のリポジトリは `/root/ros2_ws`、`/root/firmware`。
+- Pi のコンテナで `docker compose exec` するときは、`/entrypoint.sh ros2 ...` のように前に付ける(ROS の設定を読ませるため)。
 - Raspberry Pi は、GitHub が作ったイメージを `./docker/pi/pull-image.sh` で取ってくる([docs/raspberry_pi.md](docs/raspberry_pi.md))。
 
 ## よく使うコマンド
@@ -63,3 +68,13 @@
 - スワーブのモジュールは、電源を入れたときの向きを「前」とする。STM32 を起動する前に、モジュールを手で前に向けておく。
 - `app_config.h` を変えたら、STM32 に書き込み直す。`ros2_ws/src` を変えたら、Pi のイメージも新しくする。
 - `sudo` や、ファイル・コンテナを消すコマンドは、実行する前に人に確認する。
+
+## 続きから作業するとき(引き継ぎ)
+
+- **今どこまで進んだか、次に何をやるかは [docs/todo.md](docs/todo.md) を最初に読む**。終わったことは `[x]` にして、決まったことを追記する。
+- 実機で確かめたのは、PC ⇄ Pi(ssh、ノードが見える、設定の保存)と、Pi ⇄ STM32 1 枚(USB シリアルで約 100 回/秒)まで。モーターはまだ回していない(エンコーダも未定)。
+- 困ったことと直し方は、[docs/troubleshooting.md](docs/troubleshooting.md) に足していく(LAN 共有、ファイアウォール、`LINK=uart`、LD3 の意味など)。
+- PR の流れ:人が「PR お願い」と言ったら PR を作る。「CI が通ったらマージ」と言われたら、CI(全体で約 7 分)を待ってマージする。
+  `simcheck` が `main` でも同じように落ちるときは、PR に 1 回だけ説明を書いて、再実行は 1 回まで。
+- クラウドの Claude Code では `gh pr` などは使えない(GraphQL が止められている)。`gh api` の REST を使う
+  (マージは `gh api -X PUT repos/E2527/E2igmq_test/pulls/番号/merge -f merge_method=merge`)。
