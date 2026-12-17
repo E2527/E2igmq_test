@@ -136,6 +136,7 @@ e2igmq_test/
 | [docs/remote.md](docs/remote.md) | スマホから PC につないで作業する(Tailscale + SSH。Windows + WSL) |
 | [docs/stm_bridge.md](docs/stm_bridge.md) | ROS 2 と STM32 の通信(CAN / USB シリアル、通信の決まり) |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | 困ったとき(よくあるエラーと直し方) |
+| [docs/todo.md](docs/todo.md) | ロボット製作のやることリスト(まだ決まっていないこと、終わったこと) |
 | [ros2_ws/logs/README.md](ros2_ws/logs/README.md) | デバッグ用のログの見方(`tail -f`・`grep`・「📝 ログに印」) |
 | [ros2_ws/bags/README.md](ros2_ws/bags/README.md) | 走りの記録(rosbag)の取り方・見直し方(「⏺ 記録」・`./replay.sh`) |
 | [ros2_ws/src/swerve_drive/README.md](ros2_ws/src/swerve_drive/README.md) | スワーブの足回り、ロボットコンソール、設定画面、シミュレーション |
