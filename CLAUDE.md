@@ -30,6 +30,7 @@
   コンテナの中(`root@...#`)では `ros` を付けない。コンテナの中のリポジトリは `/root/ros2_ws`、`/root/firmware`。
 - Pi のコンテナで `docker compose exec` するときは、`/entrypoint.sh ros2 ...` のように前に付ける(ROS の設定を読ませるため)。
 - Raspberry Pi は、GitHub が作ったイメージを `./docker/pi/pull-image.sh` で取ってくる([docs/raspberry_pi.md](docs/raspberry_pi.md))。
+- STM32 とは **USB シリアル**でつなぐ(CAN は使わない。2026-12-18 決定)。`bridge.yaml` の `can_interface: serial:auto` が、ST-LINK の USB を全部使い、どの USB に何番がいるかを自分で覚える([docs/stm_bridge.md](docs/stm_bridge.md#usb-シリアルで何枚もつなぐ))。
 
 ## よく使うコマンド
 

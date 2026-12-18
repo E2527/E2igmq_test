@@ -78,9 +78,15 @@
 
 ## 4. 複数枚の USB シリアル(Issue #24)
 
+**2026-12-18 決定:STM32 とは USB シリアルでつなぐ**(CAN は使わない。下の最後の項目は、不安定なときの保険)。
+
 - [ ] 合計 4 枚(足回り 3 + アーム 1)をつなぐ。電源つきの USB ハブを用意する
-- [ ] `/dev/ttyACM0` などの番号は、再起動で入れ替わる。`/dev/serial/by-id` で固定する
-- [ ] `stm_bridge` が、複数のポートに対応しているか確かめる(足りなければ作る)
+- [x] `/dev/ttyACM0` などの番号は、再起動で入れ替わる → 番号で決めないようにした(`serial:auto` が、届いた状態の ID で、どの USB に何番がいるかを覚える)
+- [x] `stm_bridge` を、複数のポートに対応させた(`bridge.yaml` の `can_interface: serial:auto`。`stm_bridge/links.py`。[docs/stm_bridge.md](stm_bridge.md#usb-シリアルで何枚もつなぐ))
+  - pty(にせの USB)と、にせの STM32 3 枚では確かめた。実機の Nucleo 2 枚以上では、まだ
+  - Pi で前に `STM_INTERFACE=serial:/dev/ttyACM0` を付けて起動していたら、もう付けなくてよい(付けると 1 本だけになる)
+  - 設定画面で `can_interface` を保存していたら、Pi の `ros2_ws/robot_config/` の値が優先される。`serial:auto` にする
+- [ ] Nucleo 2 枚以上を Pi にさして、`stm1`〜`stm3` がそれぞれの USB に見つかることを確かめる
 - [ ] 枚数が増えて不安定なら、CAN に切り替える(部品:CAN トランシーバー、120Ω の終端抵抗、Pi 側の CAN)
 
 ## 5. 電源・配線・安全

@@ -28,7 +28,7 @@
     amcl          … true: AMCL で、LiDAR と地図を重ねて自分の位置を直す(robot_nav)
     imu           … true: IMU(ジャイロ)とオドメトリを合わせる(swerve.launch.py の imu と同じ。
                     書かなければ omni.yaml の use_imu で決める)
-    can_interface … stm_bridge の通信の線(can0 / serial:/dev/ttyACM0)。
+    can_interface … stm_bridge の通信の線(serial:auto / can0 / serial:/dev/ttyACM0)。
                     指定しなければ環境変数 STM_INTERFACE、それもなければ bridge.yaml の値
 
 足回りの /cmd_vel は cmd_vel_mux が出す(手で操縦する cmd_vel_teleop が、自動操縦の cmd_vel_nav より優先)。

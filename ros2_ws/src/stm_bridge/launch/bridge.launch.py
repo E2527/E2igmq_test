@@ -39,6 +39,6 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'can_interface',
             default_value=EnvironmentVariable('STM_INTERFACE', default_value=''),
-            description='can0 / serial:/dev/ttyACM0 / sim(空なら bridge.yaml の値)'),
+            description='serial:auto / can0 / serial:/dev/ttyACM0 / sim(空なら bridge.yaml の値)'),
         OpaqueFunction(function=_bridge_node),
     ])

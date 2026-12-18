@@ -60,12 +60,29 @@ ROS 2 側と STM32 側で、同じ決まりを使っています(変えるとき
 
 | 名前 | コードの初期値 | 意味 |
 |---|---|---|
-| `can_interface` | `can0` | 通信の線。`can0`(CAN)、`serial:/dev/ttyACM0`(USB シリアル)、`sim`(実機なしで試す) |
+| `can_interface` | `can0` | 通信の線。`bridge.yaml` では `serial:auto`(下の「USB シリアルで何枚もつなぐ」)。ほかに `can0`(CAN)、`serial:/dev/ttyACM0`(USB シリアル 1 本)、`sim`(実機なしで試す) |
 | `device_ids` | `[1]` | つながっている STM32 の ID の一覧 |
 | `rate_hz` | `100.0` | 指令を送る周期 [Hz] |
 | `command_timeout_s` | `0.5` | `stm<ID>/command` がこれ以上来なければ、空の指令(= 停止)を送る [s] |
 | `state_timeout_s` | `0.5` | STM32 から状態がこれ以上届かなければ警告する [s] |
 | `expected_state_hz` | `100.0` | STM32 が状態を送る回数 [回/秒]。これの半分より少ないと `/diagnostics` で「注意」にする |
+
+## USB シリアルで何枚もつなぐ
+
+USB シリアルは、1 本に STM32 が 1 枚です(足回り 3 枚 + アーム 1 枚なら 4 本)。`can_interface` の書き方で、何本でも使えます。
+
+| 書き方 | 意味 |
+|---|---|
+| `serial:auto` | つながっている ST-LINK(Nucleo)の USB を全部使う(`/dev/serial/by-id/usb-STMicroelectronics_STM32_STLink_*`)。さし直しても、さし足しても、1 秒ごとに見つけ直す |
+| `serial:auto@460800` | 上と同じで、通信速度も変える(STM32 側と同じにする) |
+| `serial:/dev/ttyACM0,serial:/dev/ttyACM1` | カンマで区切って、使う USB を決める |
+
+- **どの USB に何番の STM32 がいるかは、自分で覚えます**。STM32 から届いた状態の番号を見て、次からはその USB だけに送ります。なので、USB をさす順番や、Pi を起動し直して `/dev/ttyACM0` の番号が入れ替わることは気にしなくてよいです。
+- 覚えるまで(起動した直後の一瞬と、まだ状態が届いていない番号)は、全部の USB に送ります。STM32 は自分の番号でない指令を捨てるので、ほかの基板が動くことはありません。
+- ログの `状態の受信数(5 秒間) stm1: 500(ST-LINK 0669FF…)` の、かっこの中が、その STM32 がいる USB です(ST-LINK の番号)。`/diagnostics` にも「線」として出ます。
+- `stm2 が … と … の両方にいます` と出たら、同じ `NODE_ID` を 2 枚に書き込んでいます。書き込み直してください。
+- `ST-LINK(Nucleo)の USB が 1 本も見つかりません` と出たら、USB がささっているか、Nucleo の電源が入っているかを見ます。
+- `serial:auto` は ST-LINK だけを使います。`/dev/ttyACM*` を全部開くと、IMU など、ほかの機械の通信を横取りすることがあるためです。
 
 ここにある初期値は `bridge_node.py` の `declare_parameter` の値です。起動時には `config/bridge.yaml` の値で上書きされることがあります。
 
@@ -95,11 +112,11 @@ STM32 を `make LINK=uart` でビルドして書き込みます(書き込み方�
 ros2 run stm_bridge bridge --ros-args -p can_interface:=serial:/dev/ttyACM0
 ```
 
-### Pi で、STM32 1 枚だけ
+### Pi で、STM32 だけ(足回りなし)
 
 ```bash
-docker compose --profile bridge up -d stm-bridge                                    # CAN
-STM_INTERFACE=serial:/dev/ttyACM0 docker compose --profile bridge up -d stm-bridge  # USB シリアル
+docker compose --profile bridge up -d stm-bridge                    # USB シリアル(serial:auto)
+STM_INTERFACE=can0 docker compose --profile bridge up -d stm-bridge # CAN
 ```
 
 足回りの `drive` と同時に起動すると、同じ STM32 を取り合うので、どちらか片方だけにします。CAN の準備は [raspberry_pi.md](raspberry_pi.md#can-を使うときpi-の設定) にあります。

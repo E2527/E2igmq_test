@@ -35,7 +35,7 @@
                     true: IMU(ジャイロ)とオドメトリを合わせる(robot_nav の imu.launch.py。robot_localization)。
                     sim のときはシミュレーション用の IMU も起動する。実機では IMU のドライバーを別に起動して
                     /imu を出す。odom → base_link はこちらが出すので、足回りの publish_tf は false になる
-    can_interface … stm_bridge の通信の線(can0 / serial:/dev/ttyACM0)。
+    can_interface … stm_bridge の通信の線(serial:auto / can0 / serial:/dev/ttyACM0)。
                     指定しなければ環境変数 STM_INTERFACE、それもなければ bridge.yaml の値
 
 足回りの /cmd_vel は cmd_vel_mux が出す。手で操縦する指令(ロボットコンソール・ゲームパッド)は
