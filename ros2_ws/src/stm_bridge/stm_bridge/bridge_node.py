@@ -1,5 +1,5 @@
 """
-CAN バスにつないだ複数の STM32 と ROS 2 トピックを中継するノード.
+CAN や USB シリアルでつないだ複数の STM32 と ROS 2 トピックを中継するノード.
 
   stm<ID>/command     (std_msgs/Float32MultiArray) … モーター 2 個の目標速度 [rad/s]
   stm<ID>/state       (std_msgs/Float32MultiArray) … モーター 2 個の実際の速度 [rad/s]
@@ -11,6 +11,10 @@ CAN バスにつないだ複数の STM32 と ROS 2 トピックを中継する�
 指令は受け取った最新の値を rate_hz の周期で送り続ける(STM32 側はこれが途切れたら止まる)。
 command が command_timeout_s 以上届かないときは空の指令(= 止まる)を送る。
 状態は STM32 が自分の周期で送ってくるので、届いたらそのまま publish する。
+
+通信の線は can_interface で決める(can0 / serial:/dev/ttyACM0 / serial:auto / カンマで何本も)。
+USB シリアルで何枚もつなぐときは serial:auto にすると、どの USB に何番がいるかを自分で覚える
+(links.py)。
 """
 
 import math
@@ -23,7 +27,7 @@ import rclpy
 from rclpy.node import Node
 from std_msgs.msg import Float32MultiArray
 
-from stm_bridge import can_bus, protocol
+from stm_bridge import links, protocol
 
 
 class StmBridge(Node):
@@ -43,9 +47,6 @@ class StmBridge(Node):
             protocol.command_id(dev_id)  # ID の範囲を確認
         self.add_on_set_parameters_callback(self.on_set_parameters)
 
-        self.bus = None
-        self.bus_lock = threading.Lock()
-        self.next_open_time = 0.0
         self.commands = {}        # ID -> (受け取った時刻, data)
         self.last_state = {}      # ID -> 最後に状態が届いた時刻
         self.rx_count = dict.fromkeys(self.device_ids, 0)
@@ -53,7 +54,6 @@ class StmBridge(Node):
         self.diag_count = dict.fromkeys(self.device_ids, 0)   # /diagnostics 用(1 秒ごとに数え直す)
         self.diag_tx_errors = 0
         self.diag_time = time.monotonic()
-        self.open_error = None                              # 開けなかった理由(開けたら None)
 
         self.state_pubs = {}
         self.reply_pubs = {}
@@ -73,9 +73,9 @@ class StmBridge(Node):
         self.create_timer(5.0, self.report)
         self.diag_pub = self.create_publisher(DiagnosticArray, '/diagnostics', 10)
         self.create_timer(1.0, self.publish_diagnostics)
-        self.running = True
-        self.rx_thread = threading.Thread(target=self.receive_loop, daemon=True)
-        self.rx_thread.start()
+        self.count_lock = threading.Lock()    # 受信の数は、線ごとのスレッドから足される
+        self.links = links.LinkSet(self.interface, protocol.STATE_FILTER, self.on_frame,
+                                   self.get_logger())
         self.get_logger().info(
             f'can_interface={self.interface} device_ids={self.device_ids} rate={rate_hz}Hz')
 
@@ -119,51 +119,16 @@ class StmBridge(Node):
         except ValueError as e:
             self.get_logger().error(f'stm{dev_id}/param: {e}')
             return
-        bus = self.bus
-        if bus is None:
+        if not self.links.any_open():
             self.get_logger().warn(f'stm{dev_id}/param: {self.interface} が開いていません')
             return
-        try:
-            with self.bus_lock:
-                bus.send(protocol.param_request_id(dev_id), data)
-        except OSError as e:
-            self.get_logger().warn(f'stm{dev_id}/param を送れませんでした: {e}')
-
-    def open_bus(self):
-        """CAN(またはシリアル)を開く。失敗したら 1 秒待ってからもう一度試す."""
-        now = time.monotonic()
-        if now < self.next_open_time:
-            return None
-        try:
-            bus = can_bus.open_bus(self.interface, protocol.STATE_FILTER)
-        except (OSError, ValueError) as e:
-            self.next_open_time = now + 1.0
-            self.open_error = str(e)
-            self.get_logger().warn(
-                f'{self.interface} を開けません: {e}'
-                f'(CAN なら can0 が up か、シリアルなら USB がつながっているか確認してください)',
-                throttle_duration_sec=5.0)
-            return None
-        self.get_logger().info(f'{self.interface} を開きました')
-        self.open_error = None
-        with self.bus_lock:
-            self.bus = bus
-        return bus
-
-    def close_bus(self, reason):
-        """通信エラーのときにバスを閉じる(1 秒後に open_bus が開き直す)."""
-        with self.bus_lock:
-            if self.bus is None:
-                return
-            self.bus.close()
-            self.bus = None
-        self.next_open_time = time.monotonic() + 1.0
-        self.get_logger().error(f'{self.interface} の通信エラー: {reason}。1 秒後に開き直します')
+        if self.links.send(dev_id, protocol.param_request_id(dev_id), data):
+            self.get_logger().warn(f'stm{dev_id}/param を送れませんでした(送信待ちがいっぱい)')
 
     def send_commands(self):
         """タイマーで毎回、全部の基板に指令を送る。指令が古ければ空(= 止まれ)を送る."""
-        bus = self.bus or self.open_bus()
-        if bus is None:
+        self.links.refresh()
+        if not self.links.open_all():
             return
         now = time.monotonic()
         for dev_id in self.device_ids:
@@ -171,59 +136,48 @@ class StmBridge(Node):
             received = self.commands.get(dev_id)
             if received and now - received[0] < self.command_timeout_s:
                 data = received[1]
-            try:
-                bus.send(protocol.command_id(dev_id), data)
-            except OSError as e:
-                if e.errno in can_bus.TRANSIENT_ERRORS:
-                    self.tx_errors += 1
-                    self.diag_tx_errors += 1
-                    continue
-                self.close_bus(e)
-                return
+            failures = self.links.send(dev_id, protocol.command_id(dev_id), data)
+            self.tx_errors += failures
+            self.diag_tx_errors += failures
 
-    def receive_loop(self):
-        """別のスレッドで、STM32 から届くフレームを読み続ける(状態・設定値の返事)."""
-        while self.running:
-            bus = self.bus
-            if bus is None:
-                time.sleep(0.1)
-                continue
+    def on_frame(self, link_name, frame):
+        """STM32 から届いたフレーム(状態・設定値の返事)を publish する(線ごとのスレッドから)."""
+        if not self.context.ok():
+            return      # Ctrl + C で ROS が先に終わったあと(publish できない)
+        reply_id = protocol.device_of(frame[0], protocol.PARAM_REPLY_BASE)
+        if reply_id in self.reply_pubs:
+            self.links.learn(reply_id, link_name)
             try:
-                frame = bus.recv(0.2)
-            except OSError as e:
-                if self.running:
-                    self.close_bus(e)
-                continue
-            if frame is None:
-                continue
-            reply_id = protocol.device_of(frame[0], protocol.PARAM_REPLY_BASE)
-            if reply_id in self.reply_pubs:
-                try:
-                    values = protocol.reply_to_list(frame[1])
-                except ValueError as e:
-                    self.get_logger().warn(f'stm{reply_id}: {e}', throttle_duration_sec=5.0)
-                    continue
-                self.reply_pubs[reply_id].publish(Float32MultiArray(data=values))
-                continue
-            dev_id = protocol.device_of(frame[0], protocol.STATE_BASE)
-            if dev_id not in self.state_pubs:
-                continue
-            try:
-                values = protocol.unpack_floats(frame[1])
+                values = protocol.reply_to_list(frame[1])
             except ValueError as e:
-                self.get_logger().warn(f'stm{dev_id}: {e}', throttle_duration_sec=5.0)
-                continue
+                self.get_logger().warn(f'stm{reply_id}: {e}', throttle_duration_sec=5.0)
+                return
+            self.reply_pubs[reply_id].publish(Float32MultiArray(data=values))
+            return
+        dev_id = protocol.device_of(frame[0], protocol.STATE_BASE)
+        if dev_id not in self.state_pubs:
+            return
+        self.links.learn(dev_id, link_name)
+        try:
+            values = protocol.unpack_floats(frame[1])
+        except ValueError as e:
+            self.get_logger().warn(f'stm{dev_id}: {e}', throttle_duration_sec=5.0)
+            return
+        with self.count_lock:
             self.last_state[dev_id] = time.monotonic()
             self.rx_count[dev_id] += 1
             self.diag_count[dev_id] += 1
-            self.state_pubs[dev_id].publish(Float32MultiArray(data=values))
+        self.state_pubs[dev_id].publish(Float32MultiArray(data=values))
 
     def report(self):
         """5 秒ごとに、受信の数と、状態が届いていない基板をログに出す."""
-        if self.bus is None:
+        if not self.links.any_open():
+            if self.links.auto and not self.links.links:
+                self.get_logger().warn('ST-LINK(Nucleo)の USB が 1 本も見つかりません',
+                                       throttle_duration_sec=30.0)
             return
         now = time.monotonic()
-        parts = [f'stm{i}: {n}' for i, n in self.rx_count.items()]
+        parts = [f'stm{i}: {n}' + self.where(i) for i, n in self.rx_count.items()]
         msg = '状態の受信数(5 秒間) ' + ', '.join(parts)
         if self.tx_errors:
             msg += f'、送信失敗 {self.tx_errors}(バスに他の基板がいない / 配線・終端抵抗を確認)'
@@ -232,7 +186,8 @@ class StmBridge(Node):
             last = self.last_state.get(dev_id)
             if last is None or now - last > self.state_timeout_s:
                 self.get_logger().warn(f'stm{dev_id} から状態が届いていません')
-            self.rx_count[dev_id] = 0
+            with self.count_lock:
+                self.rx_count[dev_id] = 0
         self.tx_errors = 0
 
     def publish_diagnostics(self):
@@ -242,20 +197,26 @@ class StmBridge(Node):
         self.diag_time = now
         statuses = []
 
-        if self.bus is not None:
-            level, message = DiagnosticStatus.OK, '開いています'
-            if self.diag_tx_errors:
-                level = DiagnosticStatus.WARN
-                message = f'送信できなかった指令 {self.diag_tx_errors} 回(配線・終端抵抗を確認)'
-        else:
-            level = DiagnosticStatus.ERROR
-            message = f'開けません: {self.open_error}' if self.open_error else '開いていません'
-        statuses.append(self.status(f'stm_bridge: {self.interface}', level, message))
+        if not self.links.links:
+            statuses.append(self.status(
+                f'stm_bridge: {self.interface}', DiagnosticStatus.ERROR,
+                'ST-LINK(Nucleo)の USB が見つかりません(USB がささっているか確認)'))
+        for link in list(self.links.links.values()):
+            if link.is_open:
+                level, message = DiagnosticStatus.OK, '開いています'
+                if self.diag_tx_errors:
+                    level = DiagnosticStatus.WARN
+                    message = f'送信できなかった指令 {self.diag_tx_errors} 回(配線・終端抵抗を確認)'
+            else:
+                level = DiagnosticStatus.ERROR
+                message = f'開けません: {link.open_error}' if link.open_error else '開いていません'
+            statuses.append(self.status(f'stm_bridge: {links.label(link.name)}', level, message))
         self.diag_tx_errors = 0
 
         for dev_id in self.device_ids:
-            rate = self.diag_count[dev_id] / elapsed
-            self.diag_count[dev_id] = 0
+            with self.count_lock:
+                rate = self.diag_count[dev_id] / elapsed
+                self.diag_count[dev_id] = 0
             last = self.last_state.get(dev_id)
             if last is None or now - last > self.state_timeout_s:
                 level, message = DiagnosticStatus.ERROR, '状態が届いていません(配線・電源・ID を確認)'
@@ -263,8 +224,10 @@ class StmBridge(Node):
                 level, message = DiagnosticStatus.WARN, '状態の届く回数が少ない'
             else:
                 level, message = DiagnosticStatus.OK, '通信しています'
-            statuses.append(self.status(f'stm_bridge: stm{dev_id}', level, message,
-                                        受信=f'{rate:.0f} 回/秒'))
+            values = {'受信': f'{rate:.0f} 回/秒'}
+            if self.links.route(dev_id) is not None:
+                values['線'] = links.label(self.links.route(dev_id))
+            statuses.append(self.status(f'stm_bridge: stm{dev_id}', level, message, **values))
 
         msg = DiagnosticArray(status=statuses)
         msg.header.stamp = self.get_clock().now().to_msg()
@@ -276,14 +239,16 @@ class StmBridge(Node):
                                 hardware_id=self.interface,
                                 values=[KeyValue(key=k, value=str(v)) for k, v in values.items()])
 
+    def where(self, dev_id):
+        """ログ用:その STM32 がいる線(線が 2 本以上のときだけ。1 本なら書かなくてもわかる)."""
+        name = self.links.route(dev_id)
+        if name is None or len(self.links.links) < 2:
+            return ''
+        return f'({links.label(name)})'
+
     def shutdown(self):
-        """受信のスレッドを止めて、バスを閉じる."""
-        self.running = False
-        self.rx_thread.join(timeout=1.0)
-        with self.bus_lock:
-            if self.bus is not None:
-                self.bus.close()
-                self.bus = None
+        """受信のスレッドを止めて、全部の線を閉じる."""
+        self.links.close_all()
 
 
 def main():

@@ -88,7 +88,8 @@ services:
   # 足回り一式(swerve_node + stm_bridge)。Pi で起動し、PC から Wi-Fi で操縦する
   #   オムニホイールにするときは DRIVE=omni(omni_node + stm_bridge)
   #   docker compose --profile robot up -d drive
-  #   USB シリアルなら: STM_INTERFACE=serial:/dev/ttyACM0 docker compose --profile robot up -d drive
+  #   CAN なら: STM_INTERFACE=can0 docker compose --profile robot up -d drive
+  #   (USB シリアルは何もしなくてよい。bridge.yaml の serial:auto が ST-LINK の USB を全部使う)
   # PC では teleop.launch.py(ゲームパッド + rviz2)を起動する(ros2_ws/src/swerve_drive/README.md)
   drive:
     image: robocon/ros2:jazzy
@@ -103,7 +104,7 @@ services:
     stop_signal: SIGINT
     environment:
       <<: *ros-network
-      STM_INTERFACE: ${STM_INTERFACE:-}         # 空なら bridge.yaml の can_interface(can0)
+      STM_INTERFACE: ${STM_INTERFACE:-}         # 空なら bridge.yaml の can_interface(serial:auto)
       ROBOT_CONFIG_DIR: /home/ubuntu/robot_config   # ロボットコンソールの「設定」タブで保存した設定
       ROBOT_LOG_DIR: /home/ubuntu/logs              # デバッグ用のログ(log_recorder。robot_*.log)
       ROBOT_BAG_DIR: /home/ubuntu/bags              # 走りの記録(bag_recorder。robot_*)
@@ -138,7 +139,7 @@ services:
     restart: "no"
     environment:
       <<: *ros-network
-      STM_INTERFACE: ${STM_INTERFACE:-}         # 空なら bridge.yaml の can_interface(can0)
+      STM_INTERFACE: ${STM_INTERFACE:-}         # 空なら bridge.yaml の can_interface(serial:auto)
       ROBOT_CONFIG_DIR: /home/ubuntu/ros2_ws/robot_config   # drive と同じ場所(Pi の ros2_ws/robot_config/)
       ROBOT_LOG_DIR: /home/ubuntu/ros2_ws/logs
       ROBOT_BAG_DIR: /home/ubuntu/ros2_ws/bags
@@ -154,8 +155,8 @@ services:
     profiles: ["pi-dev"]
 
   # STM32 と ROS 2 トピックを中継するだけ(STM32 1 枚の動作確認用。足回りは上の drive が自分で起動する)
-  #   CAN:        can0 を Pi 側で up にしておく(docker/pi/80-can.network)。network_mode: host なのでそのまま見える
-  #   USB シリアル: STM_INTERFACE=serial:/dev/ttyACM0 docker compose --profile bridge up -d
+  #   CAN:        can0 を Pi 側で up にして(docker/pi/80-can.network)、STM_INTERFACE=can0 を付けて起動する
+  #   USB シリアル: docker compose --profile bridge up -d(ST-LINK の USB を全部使う)
   # そのほかの設定は ros2_ws/src/stm_bridge/config/bridge.yaml(変えたらイメージを作り直す)
   stm-bridge:
     image: robocon/ros2:jazzy
@@ -166,7 +167,7 @@ services:
     stop_signal: SIGINT    # Ctrl + C と同じ合図で止める(drive と同じ理由)
     environment:
       <<: *ros-network
-      STM_INTERFACE: ${STM_INTERFACE:-}         # 空なら bridge.yaml の can_interface(can0)
+      STM_INTERFACE: ${STM_INTERFACE:-}         # 空なら bridge.yaml の can_interface(serial:auto)
       FASTDDS_BUILTIN_TRANSPORTS: UDPv4         # 共有メモリを使わない(drive と同じ理由)
     volumes:
       - /dev:/dev                               # USB を挿し直しても見えるように

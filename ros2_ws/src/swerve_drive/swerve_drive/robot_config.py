@@ -62,7 +62,7 @@ SETTINGS = {
         Setting('command_timeout_s', '指令が来なくなってから「止まれ」を送るまで', 's'),
         Setting('state_timeout_s', 'STM32 の状態がこの時間届かなければ警告する', 's'),
         Setting('expected_state_hz', 'STM32 が状態を送る回数(これの半分より少ないと注意)', '回/秒'),
-        Setting('can_interface', '通信の線(can0 / serial:/dev/ttyACM0)', live=False),
+        Setting('can_interface', '通信の線(serial:auto / can0 / serial:/dev/ttyACM0)', live=False),
         Setting('rate_hz', '指令を送る回数', '回/秒', live=False),
     ]),
     'battery_monitor': ('バッテリー', 'ロボット', [
