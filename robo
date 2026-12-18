@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # ロボットの操作をまとめる入口(PC で実行する)
 #
-#   ./robo check   … PC と Pi の通信を、順番に調べて教える(読むだけで、何も変えない)
+#   ./robo check   … PC と Pi の通信を、順番に調べて教える(読むだけで、何も変えない。
+#                    .env に PI_HOST があれば Wi-Fi、なければ LAN ケーブル。./robo check lan で LAN)
 #   ./robo pi ...  … ./pi.sh と同じ(LAN ケーブルでつないだ Pi に入る。./robo pi ip など)
 #
 # コマンドが増えても覚えることが少なくなるように、ここから呼ぶ(docs/todo.md の「操作をまとめる」)。
@@ -10,7 +11,7 @@ set -euo pipefail
 here=$(dirname "$(readlink -f "$0")")
 
 usage() {
-    sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 case "${1:-help}" in

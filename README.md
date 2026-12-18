@@ -78,7 +78,7 @@ git pull origin main      # 最新にする
 | 物理と LiDAR を Gazebo にまかせる(重い。Gazebo が入っているときだけ) | `./sim.sh gz`(画面なしは `./sim.sh gznogui`) |
 | 実機を PC から操縦する(ロボットコンソール) | `./console.sh` |
 | LAN ケーブルでつないだ Pi に入る | `./pi.sh`([docs/raspberry_pi.md](docs/raspberry_pi.md#pc-と-lan-ケーブルでつなぐルーターも-wi-fi-もいらない)) |
-| PC と Pi の通信がうまくいかないとき | `./robo check`(順番に調べて、直し方を日本語で出す。何も変えない) |
+| PC と Pi の通信がうまくいかないとき | `./robo check`(順番に調べて、直し方を日本語で出す。何も変えない。Wi-Fi のときは `.env` に `PI_HOST`) |
 | ギア比と寸法の設定画面 | `ros ros2 run swerve_drive drive_setup` |
 | フィールドの形を編集する画面 | `ros ros2 run field_map field_editor` |
 | コンテナ(開発環境)の中に入る | `ros` |
