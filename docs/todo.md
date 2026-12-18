@@ -96,8 +96,13 @@
 
 優先順位は、上から。
 
-- [ ] `./robo check`:PC と Pi の通信を、順番に調べて、日本語で教える(読むだけで、何も変更しない)
-- [ ] `./robo pi`(今の `pi.sh`。`pi.sh` はもうある)、`./robo status`(PC と Pi のコミットとイメージが同じか)
+- [x] `./robo check`:PC と Pi の通信を、順番に調べて、日本語で教える(読むだけで、何も変更しない)
+  - 本体は `tools/robo_check.sh`。`pi.sh` と同じ関数は `tools/pi_common.sh` にまとめた
+  - PC と Pi のコミットが同じかも出す(イメージが同じかは、まだ見ていない → `./robo status` で)
+  - Wi-Fi でも使える(PC の `.env` に `PI_HOST`。Pi へ通る口のゾーンが DDS のポートを通すか、Wi-Fi なら `ROS_STATIC_PEERS` の案内も出す)
+  - 実機の Pi がつながっていない状態と、にせものの nmcli / ssh / docker でしか試していない。次に Pi をつないだときに(LAN ケーブルと Wi-Fi の両方で)確かめる
+- [x] `./robo pi`(`./pi.sh` をそのまま呼ぶ)
+- [ ] `./robo status`(PC と Pi のコミットとイメージが同じか)
 - [ ] `./robo start` / `stop` / `logs`(`start` の前に「持ち上げました」と打たせる)
 - [ ] `./robo update`(PC の `git pull` → Pi の `git pull` と `pull-image.sh`)
 - [ ] `./robo flash`(書き込む前に確認する)

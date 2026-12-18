@@ -19,15 +19,10 @@
 # どこからでも使えるように、~/.zshrc に alias pi="$HOME/e2igmq_test/pi.sh" を書いておくと便利
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
+# CON、env_value、wired_iface、candidates、reachable_pi(robo check と同じものを使う)
+source tools/pi_common.sh
 
-CON=pi-share
 WAIT_S=120
-
-# .env から 1 つだけ読む(.env 全体を読み込むと、ROS_DOMAIN_ID などまで変わってしまうので)
-env_value() {
-    [ -f .env ] || return 0
-    sed -n "s/^$1=//p" .env | tail -n 1 | tr -d '"'"'"
-}
 
 need() {
     command -v "$1" >/dev/null || { echo "$1 がありません($2)" >&2; exit 1; }
@@ -36,10 +31,7 @@ need() {
 # 有線 LAN の名前(PI_IFACE があればそれ、なければ nmcli で ethernet の 1 つ目)
 find_iface() {
     local iface
-    iface=$(env_value PI_IFACE)
-    if [ -z "$iface" ]; then
-        iface=$(nmcli -t -f DEVICE,TYPE device | awk -F: '$2 == "ethernet" {print $1; exit}')
-    fi
+    iface=$(wired_iface)
     if [ -z "$iface" ]; then
         echo "有線 LAN が見つかりません(nmcli device で TYPE が ethernet のもの)。.env に PI_IFACE=名前 を書いてください" >&2
         exit 1
@@ -103,26 +95,14 @@ allow_forward() {
     fi
 }
 
-# 3. Pi の IP アドレス。PC が配った記録(新しいものから)と、近くにいる機械の一覧から探して、
-#    ping が返ってくるものを選ぶ(電源を切った Pi の古い記録をつかまないように)
-candidates() {
-    local iface=$1
-    local leases="/var/lib/NetworkManager/dnsmasq-$iface.leases"
-    {
-        [ -r "$leases" ] && sort -rn "$leases" | awk '{print $3}'
-        ip -4 neigh show dev "$iface" | awk '$NF != "FAILED" {print $1}'
-    } | grep '^10\.42\.0\.' | grep -vx '10\.42\.0\.1' | awk '!seen[$0]++' || true
-}
-
+# 3. Pi の IP アドレスを探す(見つかるまで、WAIT_S 秒まで待つ)
 find_pi() {
     local iface=$1 start=$SECONDS shown=false ip
     while true; do
-        for ip in $(candidates "$iface"); do
-            if ping -c 1 -W 1 "$ip" >/dev/null 2>&1; then
-                echo "$ip"
-                return 0
-            fi
-        done
+        if ip=$(reachable_pi "$iface"); then
+            echo "$ip"
+            return 0
+        fi
         if [ $((SECONDS - start)) -ge "$WAIT_S" ]; then
             echo "Pi が見つかりません。Pi の電源と、LAN の口のランプを確かめてください" >&2
             return 1
