@@ -16,7 +16,7 @@ Pi ──[目標速度 rad/s]──▶ STM32 ──PID──▶ デューティ�
 | `can_node.h` / `.c` | CAN の受信フィルタ、指令の受信(割り込み)、状態の定期送信 |
 | `uart_node.h` / `.c` | CAN の代わりに USB シリアル(UART)でつなぐとき。中身は CAN と同じで、区切り・長さ・CRC を付けて送る(`LINK=uart`) |
 | `speed_pid.h` / `.c` | エンコーダのカウントから速度を求める計算と PID。HAL を使わない |
-| `motor.h` / `.c` | エンコーダ用タイマー、PWM、方向ピンでモーター 1 個を速度制御する |
+| `motor.h` / `.c` | エンコーダ用タイマーと PWM(前進 PWM + 後進 PWM、または PWM + 方向ピン)で、モーター 1 個を速度制御する |
 | `swerve_module.h` / `.c` | 差動式の独立ステアリングのモジュール 1 個の計算(向きの制御 P + D + フィードフォワード、差動ミキシング)。HAL を使わない |
 | `params.h` / `.c` | 設定値(ゲインなど)を通信で読み書きするしくみ(頼みごとの処理と、割り込みからの待ち行列)。HAL を使わない |
 | `param_store.h` / `.c` | ゲインをフラッシュに保存する形(CRC で確かめる。HAL を使わない)。書くところは `motor_node_f303k8/Core/Src/app_common.c` |
@@ -59,6 +59,8 @@ Pi ──[目標速度 rad/s]──▶ STM32 ──PID──▶ デューティ�
 - エンコーダの信号にノイズが多いときは Input Filter を 4〜8 くらいにします。
 
 **方向ピン**: モータードライバーの DIR(PHASE)ピンにつなぐ GPIO を 2 本、GPIO_Output にします(下の例では `MOTOR1_DIR`、`MOTOR2_DIR` と名前を付けたもの)。
+
+**前進 PWM + 後進 PWM のドライバー**なら、方向ピンの代わりに、後進用の PWM をもう 1 本ずつ用意します。`motor_t` の `rev_tim` / `rev_channel` に後進の PWM を、`pwm_tim` / `pwm_channel` に前進の PWM を入れ、`dir_port` は `NULL` にします(このリポジトリの `motor_node_f303k8` は、こちらがふつう)。
 
 ## プロジェクトへの追加
 

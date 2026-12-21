@@ -1,28 +1,37 @@
 /*
  * エンコーダ付き DC モーター 1 個の速度制御(STM32 HAL 用)
  *
- * エンコーダのタイマーで速度を測り、speed_pid でデューティ比を決め、PWM と方向ピンで回す。
+ * エンコーダのタイマーで速度を測り、speed_pid でデューティ比を決めて、モータードライバーに出す。
  * motor_update() を一定の周期(1 ms ごとなど)で呼ぶ。
+ *
+ * モータードライバーは 2 つの形に対応する:
+ *   - PWM 1 本 + 方向ピン(rev_tim = NULL): 大きさを PWM に、向きを方向ピンに出す
+ *   - 前進 PWM + 後進 PWM(rev_tim を設定): 回したい向きの PWM だけを出し、反対側は 0 にする。
+ *     向きが変わるときは、1 回だけ両方 0 にしてから切り替える(両方が同時にオンになって、
+ *     H ブリッジがショートしないように)。方向ピンは使わない(dir_port = NULL でよい)
  *
  * CubeMX の設定(F303K8 の例):
  *   - エンコーダ: TIM2 / TIM3 を Combined Channels = Encoder Mode(TI1 and TI2)、
  *                 Counter Period = 65535 にする(TIM2 は 32 ビットだが 16 ビットとして使う)
  *   - PWM:        TIM1 の CH1 / CH2 を PWM Generation にする。
  *                 例: タイマーのクロック 64 MHz、Prescaler = 0、Counter Period = 3199 → 20 kHz
- *   - 方向ピン:   GPIO_Output(モータードライバーの DIR / PHASE ピンへ)
+ *   - 方向ピン:   GPIO_Output(モータードライバーの DIR / PHASE ピンへ)。前進 PWM + 後進 PWM なら要らない
  */
 #ifndef MOTOR_H
 #define MOTOR_H
 
 #include <stdbool.h>
+#include <stddef.h>
 
 #include "main.h"
 #include "speed_pid.h"
 
 typedef struct {
     /* 配線(初期化前に設定する) */
-    TIM_HandleTypeDef *pwm_tim;
+    TIM_HandleTypeDef *pwm_tim;     /* PWM(前進 PWM + 後進 PWM のときは、前進の PWM) */
     uint32_t pwm_channel;
+    TIM_HandleTypeDef *rev_tim;     /* 後進の PWM。PWM 1 本 + 方向ピンのときは NULL */
+    uint32_t rev_channel;
     GPIO_TypeDef *dir_port;
     uint16_t dir_pin;
     TIM_HandleTypeDef *enc_tim;
@@ -37,6 +46,7 @@ typedef struct {
     uint16_t last_count;
     float delta;            /* 前回の motor_measure() から回った角度 [rad] */
     float duty;             /* 最後に出したデューティ比(-1〜1) */
+    int8_t out_dir;         /* 前進 PWM + 後進 PWM のとき、今オンにしている側(1 = 前進、-1 = 後進、0 = なし) */
 } motor_t;
 
 /* PWM とエンコーダのタイマーを開始する。デューティ比 0 から始める */

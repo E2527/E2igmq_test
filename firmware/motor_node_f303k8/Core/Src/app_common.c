@@ -13,13 +13,17 @@
 /* リンカスクリプト(STM32F303K8Tx_FLASH.ld)の、ゲインの保存用のページ */
 extern const uint8_t _param_store_start[];
 
-/* モーター 1 個の設定(ピン・タイマー・向き・ゲイン)を入れて、回せる状態にする */
-static void setup_motor(motor_t *m, uint32_t pwm_channel, GPIO_TypeDef *dir_port, uint16_t dir_pin,
+/* モーター 1 個の設定(ピン・タイマー・向き・ゲイン)を入れて、回せる状態にする。
+ * rev_tim が NULL なら PWM 1 本 + 方向ピン、そうでなければ前進 PWM + 後進 PWM */
+static void setup_motor(motor_t *m, uint32_t pwm_channel, TIM_HandleTypeDef *rev_tim,
+                        uint32_t rev_channel, GPIO_TypeDef *dir_port, uint16_t dir_pin,
                         TIM_HandleTypeDef *enc_tim, int8_t dir_sign, int8_t enc_sign)
 {
     *m = (motor_t){
         .pwm_tim = &htim1,
         .pwm_channel = pwm_channel,
+        .rev_tim = rev_tim,
+        .rev_channel = rev_channel,
         .dir_port = dir_port,
         .dir_pin = dir_pin,
         .enc_tim = enc_tim,
@@ -34,10 +38,19 @@ static void setup_motor(motor_t *m, uint32_t pwm_channel, GPIO_TypeDef *dir_port
 /* モーター 2 個を準備する(ピンとタイマーの割り当ては README の「ピンの割り当て」) */
 void app_motors_init(motor_t motors[2])
 {
-    setup_motor(&motors[0], TIM_CHANNEL_1, MOTOR1_DIR_GPIO_Port, MOTOR1_DIR_Pin, &htim2,
+#if APP_DRIVER_TWO_PWM
+    /* モーター1: 前進 TIM1_CH1(PA8)/ 後進 TIM1_CH2(PA9)
+     * モーター2: 前進 TIM1_CH3(PA10)/ 後進 TIM17_CH1(PA7) */
+    setup_motor(&motors[0], TIM_CHANNEL_1, &htim1, TIM_CHANNEL_2, NULL, 0, &htim2,
                 APP_MOTOR1_DIR_SIGN, APP_MOTOR1_ENC_SIGN);
-    setup_motor(&motors[1], TIM_CHANNEL_2, MOTOR2_DIR_GPIO_Port, MOTOR2_DIR_Pin, &htim3,
+    setup_motor(&motors[1], TIM_CHANNEL_3, &htim17, TIM_CHANNEL_1, NULL, 0, &htim3,
                 APP_MOTOR2_DIR_SIGN, APP_MOTOR2_ENC_SIGN);
+#else
+    setup_motor(&motors[0], TIM_CHANNEL_1, NULL, 0, MOTOR1_DIR_GPIO_Port, MOTOR1_DIR_Pin, &htim2,
+                APP_MOTOR1_DIR_SIGN, APP_MOTOR1_ENC_SIGN);
+    setup_motor(&motors[1], TIM_CHANNEL_2, NULL, 0, MOTOR2_DIR_GPIO_Port, MOTOR2_DIR_Pin, &htim3,
+                APP_MOTOR2_DIR_SIGN, APP_MOTOR2_ENC_SIGN);
+#endif
 }
 
 /* ---- ゲインの保存(Flash の最後のページ) ---- */

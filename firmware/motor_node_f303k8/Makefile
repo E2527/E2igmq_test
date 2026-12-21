@@ -6,6 +6,7 @@
 #   make LINK=uart        … CAN の代わりに USB シリアル(USART2、Nucleo の ST-LINK の仮想 COM ポート)で通信
 #   make APP=led          … モーター制御の代わりに、送った値 [Hz] で PA4(A3)の LED を点滅させるデモ
 #   make APP=swerve       … スワーブ(差動式の独立ステアリング)のモジュール 1 個。NODE_ID でモジュールを選ぶ
+#   make DRIVER=dir       … 「PWM 1 本 + 方向ピン」のモータードライバー用(ふつうは「前進 PWM + 後進 PWM」)
 #   make flash            … ビルドして、USB でつないだ Nucleo(ST-LINK)に書き込む(openocd。dev コンテナには入っている)
 #   make clean
 #
@@ -14,9 +15,10 @@
 NODE_ID ?= 1
 TEST_MODE ?= 0
 LINK ?= can
+DRIVER ?= pwm2
 APP ?= motor
 TARGET = motor_node
-BUILD_DIR = build/node$(NODE_ID)$(if $(filter uart,$(LINK)),-uart)$(if $(filter-out motor,$(APP)),-$(APP))$(if $(filter 1,$(TEST_MODE)),-test)
+BUILD_DIR = build/node$(NODE_ID)$(if $(filter uart,$(LINK)),-uart)$(if $(filter-out motor,$(APP)),-$(APP))$(if $(filter 1,$(TEST_MODE)),-test)$(if $(filter dir,$(DRIVER)),-dir)
 
 # アプリ本体: motor → app.c、led → app_led.c、swerve → app_swerve.c
 APP_SOURCE = $(if $(filter motor,$(APP)),Core/Src/app.c,Core/Src/app_$(APP).c)
@@ -56,7 +58,7 @@ SZ = $(PREFIX)size
 
 MCU = -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard
 C_DEFS = -DUSE_HAL_DRIVER -DSTM32F303x8 -DAPP_NODE_ID=$(NODE_ID) -DAPP_TEST_MODE=$(TEST_MODE) \
-	-DAPP_LINK_UART=$(if $(filter uart,$(LINK)),1,0)
+	-DAPP_LINK_UART=$(if $(filter uart,$(LINK)),1,0) -DAPP_DRIVER_TWO_PWM=$(if $(filter dir,$(DRIVER)),0,1)
 C_INCLUDES = -ICore/Inc -I$(COMMON) -I$(HAL)/Inc -I$(DEVICE)/Include -I$(LIB)/cmsis-core/Include
 
 CFLAGS = $(MCU) $(C_DEFS) $(C_INCLUDES) -std=gnu11 -O2 -g3 -Wall -Wextra \

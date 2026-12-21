@@ -4,9 +4,42 @@
  * 1 回の制御(motor_update)の流れ:
  *   1. motor_measure  … エンコーダのカウントの増え方から、今の速度 [rad/s] を求める
  *   2. motor_control  … 目標の速度との差から、speed_pid でデューティ比(-1〜1)を決める
- *   3. motor_set_duty … デューティ比の符号を方向ピンに、大きさを PWM に出す
+ *   3. motor_set_duty … デューティ比の符号を方向ピン(または前進 / 後進の PWM)に、大きさを PWM に出す
  */
 #include "motor.h"
+
+/* デューティ比の大きさ(0〜1)を、そのタイマーの PWM の比較値にして出す */
+static void set_pwm(TIM_HandleTypeDef *tim, uint32_t channel, float mag)
+{
+    /* PWM の比較値 = デューティ比 × タイマーの周期(Counter Period)。+0.5 は四捨五入 */
+    uint32_t period = __HAL_TIM_GET_AUTORELOAD(tim);
+    __HAL_TIM_SET_COMPARE(tim, channel, (uint32_t)(mag * (float)period + 0.5f));
+}
+
+/* 前進 PWM + 後進 PWM のドライバーに出す。out は向きを合わせたあとのデューティ比 */
+static void set_two_pwm(motor_t *m, float out)
+{
+    float mag = out >= 0.0f ? out : -out;
+    int8_t want = mag > 0.0f ? (out > 0.0f ? 1 : -1) : 0;
+    if (want != 0 && m->out_dir != 0 && want != m->out_dir) {
+        /* 向きが変わる: 今回は両方 0 にして、次の呼び出し(1 ms あと)で反対側をオンにする。
+         * PWM の比較値は、タイマーの次の周期から効く。2 つのタイマーの周期はそろっていないので、
+         * 同じ回で切り替えると、一瞬だけ両方オンになることがあるため */
+        set_pwm(m->pwm_tim, m->pwm_channel, 0.0f);
+        set_pwm(m->rev_tim, m->rev_channel, 0.0f);
+        m->out_dir = 0;
+        return;
+    }
+    /* 先に反対側を 0 にしてから、回したい側を出す */
+    if (want >= 0) {
+        set_pwm(m->rev_tim, m->rev_channel, 0.0f);
+        set_pwm(m->pwm_tim, m->pwm_channel, mag);
+    } else {
+        set_pwm(m->pwm_tim, m->pwm_channel, 0.0f);
+        set_pwm(m->rev_tim, m->rev_channel, mag);
+    }
+    m->out_dir = want;
+}
 
 void motor_set_duty(motor_t *m, float duty)
 {
@@ -19,11 +52,12 @@ void motor_set_duty(motor_t *m, float duty)
 
     /* 配線の向き(dir_sign)を反映してから、符号 → 方向ピン、大きさ → PWM に分ける */
     float out = duty * (float)m->dir_sign;
+    if (m->rev_tim != NULL) {
+        set_two_pwm(m, out);
+        return;
+    }
     HAL_GPIO_WritePin(m->dir_port, m->dir_pin, out >= 0.0f ? GPIO_PIN_SET : GPIO_PIN_RESET);
-    float mag = out >= 0.0f ? out : -out;
-    /* PWM の比較値 = デューティ比 × タイマーの周期(Counter Period)。+0.5 は四捨五入 */
-    uint32_t period = __HAL_TIM_GET_AUTORELOAD(m->pwm_tim);
-    __HAL_TIM_SET_COMPARE(m->pwm_tim, m->pwm_channel, (uint32_t)(mag * (float)period + 0.5f));
+    set_pwm(m->pwm_tim, m->pwm_channel, out >= 0.0f ? out : -out);
 }
 
 void motor_start(motor_t *m)
@@ -37,8 +71,12 @@ void motor_start(motor_t *m)
     }
     /* 止まった状態から始める(前の積分が残っていると、いきなり回り出すため) */
     speed_pid_reset(&m->pid);
+    m->out_dir = 0;
     motor_set_duty(m, 0.0f);
     HAL_TIM_PWM_Start(m->pwm_tim, m->pwm_channel);
+    if (m->rev_tim != NULL) {
+        HAL_TIM_PWM_Start(m->rev_tim, m->rev_channel);
+    }
     HAL_TIM_Encoder_Start(m->enc_tim, TIM_CHANNEL_ALL);
     /* 今のカウントを基準にする(最初の motor_measure で大きな差が出ないように) */
     m->last_count = (uint16_t)__HAL_TIM_GET_COUNTER(m->enc_tim);
