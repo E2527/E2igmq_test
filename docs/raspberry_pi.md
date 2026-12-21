@@ -24,8 +24,8 @@ echo "ROS_DOMAIN_ID=42" > .env        # PC の .env と同じ番号にする
 
 ```bash
 cd ~/e2igmq_test
-docker compose --profile robot up -d drive                                    # 起動(CAN)
-STM_INTERFACE=serial:/dev/ttyACM0 docker compose --profile robot up -d drive  # 起動(USB シリアル)
+docker compose --profile robot up -d drive                     # 起動(USB シリアル。ST-LINK を全部使う)
+STM_INTERFACE=can0 docker compose --profile robot up -d drive  # 起動(CAN のとき)
 docker compose --profile robot logs -f drive     # 様子を見る(Ctrl + C で抜ける)
 docker compose --profile robot restart drive     # 起動し直す
 docker compose --profile robot stop drive        # 止める
@@ -256,8 +256,8 @@ Pi で(リポジトリを clone しておきます。compose.yaml と .env を�
 
 ```bash
 cd ~/e2igmq_test
-docker compose --profile robot up -d drive                                   # CAN でつなぐとき
-STM_INTERFACE=serial:/dev/ttyACM0 docker compose --profile robot up -d drive  # USB シリアルでつなぐとき
+docker compose --profile robot up -d drive                     # USB シリアルでつなぐとき(ST-LINK を全部使う)
+STM_INTERFACE=can0 docker compose --profile robot up -d drive  # CAN でつなぐとき
 docker compose --profile robot logs -f drive                                 # ログを見る(Ctrl + C で抜ける)
 ```
 

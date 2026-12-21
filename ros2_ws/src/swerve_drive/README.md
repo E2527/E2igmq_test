@@ -294,8 +294,8 @@ PC は `docker compose up -d dev`(または `ros`)で、コンテナを作り直
 **② Pi で足回りを起動する**
 
 ```bash
-docker compose --profile robot up -d drive                                      # CAN のとき
-STM_INTERFACE=serial:/dev/ttyACM0 docker compose --profile robot up -d drive    # USB シリアルのとき
+docker compose --profile robot up -d drive                       # USB シリアルのとき(ST-LINK を全部使う)
+STM_INTERFACE=can0 docker compose --profile robot up -d drive    # CAN のとき
 docker compose logs -f drive                                                    # ログを見る
 ```
 
@@ -326,7 +326,7 @@ ros2 launch swerve_drive teleop.launch.py joy:=false   # コンソールだけ(W
 ゲームパッドを、足回りを動かすコンピューターに直接つなぐときは、`joy:=true` を付けます。
 
 ```bash
-ros2 launch swerve_drive swerve.launch.py joy:=true can_interface:=serial:/dev/ttyACM0
+ros2 launch swerve_drive swerve.launch.py joy:=true
 ```
 
 ## ギア比と寸法を入れる(設定画面)
