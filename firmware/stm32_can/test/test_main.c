@@ -450,6 +450,90 @@ static void test_motor_reversed_wiring(void)
     CHECK(fabsf(run(&m, &pl, 15.0f, 1, 1.0f, -1) - 15.0f) < 0.5f);   /* 符号を合わせれば同じように動く */
 }
 
+/* ---- 前進 PWM + 後進 PWM のドライバー ---- */
+
+static TIM_HandleTypeDef g_rev_tim;
+
+static void make_two_pwm_motor(motor_t *m, int8_t enc_sign, int8_t dir_sign)
+{
+    make_motor(m, enc_sign, dir_sign);
+    memset(&g_rev_tim, 0, sizeof(g_rev_tim));
+    g_rev_tim.arr = 3199;
+    m->rev_tim = &g_rev_tim;           /* 後進は別のタイマー(実機の TIM17 と同じ) */
+    m->rev_channel = TIM_CHANNEL_1;
+    m->dir_port = NULL;                /* 方向ピンは使わない */
+}
+
+/* 前進の PWM − 後進の PWM が、モーターにかかるデューティ比 */
+static float applied_two_pwm(const motor_t *m, int wiring_sign)
+{
+    float fwd = (float)g_pwm_tim.ccr[m->pwm_channel / 4u];
+    float rev = (float)g_rev_tim.ccr[m->rev_channel / 4u];
+    return (fwd - rev) / (float)g_pwm_tim.arr * (float)wiring_sign;
+}
+
+/* run() と同じだが、毎回「前進と後進が同時にオンになっていない」ことも数える */
+static float run_two_pwm(motor_t *m, plant_t *pl, float target, int enabled, float seconds,
+                         int wiring_sign, int *both_on)
+{
+    const float dt = 0.001f;
+    for (int i = 0; i < (int)(seconds / dt); i++) {
+        set_encoder(pl, wiring_sign);
+        motor_update(m, target, enabled, dt);
+        if (g_pwm_tim.ccr[m->pwm_channel / 4u] > 0 && g_rev_tim.ccr[m->rev_channel / 4u] > 0) {
+            (*both_on)++;
+        }
+        plant_step(pl, applied_two_pwm(m, wiring_sign), dt);
+    }
+    return pl->speed;
+}
+
+static void test_motor_two_pwm(void)
+{
+    motor_t m;
+    plant_t pl = {0};
+    int both_on = 0;
+    make_two_pwm_motor(&m, 1, 1);
+    motor_start(&m);
+    CHECK(g_pwm_tim.pwm_started && g_rev_tim.pwm_started);           /* 2 つとも PWM を始める */
+    CHECK(g_pwm_tim.ccr[0] == 0 && g_rev_tim.ccr[0] == 0);           /* 止まった状態から */
+
+    CHECK(fabsf(run_two_pwm(&m, &pl, 15.0f, 1, 1.0f, 1, &both_on) - 15.0f) < 0.5f);
+    CHECK(g_pwm_tim.ccr[0] > 0 && g_rev_tim.ccr[0] == 0);            /* 前進だけ */
+    CHECK(fabsf(run_two_pwm(&m, &pl, -10.0f, 1, 1.0f, 1, &both_on) + 10.0f) < 0.5f);
+    CHECK(g_pwm_tim.ccr[0] == 0 && g_rev_tim.ccr[0] > 0);            /* 後進だけ */
+    CHECK(both_on == 0);                                              /* 同時にオンにならない */
+
+    run_two_pwm(&m, &pl, 15.0f, 0, 0.01f, 1, &both_on);              /* 指令が途切れたら */
+    CHECK(g_pwm_tim.ccr[0] == 0 && g_rev_tim.ccr[0] == 0);           /* 両方 0 */
+}
+
+static void test_motor_two_pwm_switch(void)
+{
+    motor_t m;
+    make_two_pwm_motor(&m, 1, 1);
+    motor_start(&m);
+
+    motor_set_duty(&m, 0.5f);
+    CHECK(g_pwm_tim.ccr[0] == 1600 && g_rev_tim.ccr[0] == 0);
+    motor_set_duty(&m, -0.5f);                                        /* 向きが変わる 1 回目は */
+    CHECK(g_pwm_tim.ccr[0] == 0 && g_rev_tim.ccr[0] == 0);           /* 両方 0 にする */
+    motor_set_duty(&m, -0.5f);                                        /* 次の回で後進をオン */
+    CHECK(g_pwm_tim.ccr[0] == 0 && g_rev_tim.ccr[0] == 1600);
+    motor_set_duty(&m, 0.0f);                                         /* 0 を通るときは */
+    motor_set_duty(&m, 0.25f);                                        /* すぐ反対側に出せる */
+    CHECK(g_pwm_tim.ccr[0] == 800 && g_rev_tim.ccr[0] == 0);
+
+    make_two_pwm_motor(&m, -1, -1);                                   /* 配線が逆なら */
+    motor_start(&m);
+    motor_set_duty(&m, 0.5f);                                         /* 正のデューティ比で後進側 */
+    CHECK(g_pwm_tim.ccr[0] == 0 && g_rev_tim.ccr[0] == 1600);
+    plant_t pl = {0};
+    int both_on = 0;
+    CHECK(fabsf(run_two_pwm(&m, &pl, 15.0f, 1, 1.0f, -1, &both_on) - 15.0f) < 0.5f);
+    CHECK(both_on == 0);
+}
+
 /* ---------------- swerve_module(差動式の独立ステアリング) ---------------- */
 
 #define PI_F 3.14159265f
@@ -752,6 +836,8 @@ int main(void)
         {"pid_saturation_and_windup", test_pid_saturation_and_windup},
         {"motor_closed_loop", test_motor_closed_loop},
         {"motor_reversed_wiring", test_motor_reversed_wiring},
+        {"motor_two_pwm", test_motor_two_pwm},
+        {"motor_two_pwm_switch", test_motor_two_pwm_switch},
         {"swerve_mix_and_measure", test_swerve_mix_and_measure},
         {"swerve_shortest_turn_and_cosine", test_swerve_shortest_turn_and_cosine},
         {"swerve_saturation_prefers_steering", test_swerve_saturation_prefers_steering},

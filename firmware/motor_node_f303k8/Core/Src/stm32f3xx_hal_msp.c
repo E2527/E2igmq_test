@@ -57,6 +57,8 @@ void HAL_TIM_PWM_MspInit(TIM_HandleTypeDef *htim)
 {
     if (htim->Instance == TIM1) {
         __HAL_RCC_TIM1_CLK_ENABLE();
+    } else if (htim->Instance == TIM17) {
+        __HAL_RCC_TIM17_CLK_ENABLE();
     }
 }
 
@@ -84,17 +86,23 @@ void HAL_TIM_Encoder_MspInit(TIM_HandleTypeDef *htim)
 
 void HAL_TIM_MspPostInit(TIM_HandleTypeDef *htim)
 {
-    if (htim->Instance != TIM1) {
-        return;
-    }
     __HAL_RCC_GPIOA_CLK_ENABLE();
-
-    /* PA8 = TIM1_CH1、PA9 = TIM1_CH2 */
     GPIO_InitTypeDef g = {0};
-    g.Pin = GPIO_PIN_8 | GPIO_PIN_9;
     g.Mode = GPIO_MODE_AF_PP;
     g.Pull = GPIO_NOPULL;
     g.Speed = GPIO_SPEED_FREQ_LOW;
-    g.Alternate = GPIO_AF6_TIM1;
-    HAL_GPIO_Init(GPIOA, &g);
+
+    if (htim->Instance == TIM1) {
+        /* PA8 = TIM1_CH1、PA9 = TIM1_CH2(前進 PWM + 後進 PWM なら PA10 = TIM1_CH3 も) */
+        g.Pin = GPIO_PIN_8 | GPIO_PIN_9;
+#if APP_DRIVER_TWO_PWM
+        g.Pin |= GPIO_PIN_10;
+#endif
+        g.Alternate = GPIO_AF6_TIM1;
+        HAL_GPIO_Init(GPIOA, &g);
+    } else if (htim->Instance == TIM17) {
+        g.Pin = GPIO_PIN_7;                      /* PA7 = TIM17_CH1(モーター2 の後進) */
+        g.Alternate = GPIO_AF1_TIM17;
+        HAL_GPIO_Init(GPIOA, &g);
+    }
 }

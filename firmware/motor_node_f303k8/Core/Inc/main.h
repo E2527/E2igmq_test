@@ -4,6 +4,12 @@
  *
  *   機能                 ピン          Nucleo-F303K8   周辺回路
  *   CAN_RX / CAN_TX      PA11 / PA12   D10 / D2        CAN(AF9)→ CAN トランシーバーへ
+ *   前進 PWM + 後進 PWM のドライバー(APP_DRIVER_TWO_PWM = 1、ふつうはこちら):
+ *   モーター1 前進 PWM   PA8           D9              TIM1_CH1(AF6)
+ *   モーター1 後進 PWM   PA9           D1              TIM1_CH2(AF6)
+ *   モーター2 前進 PWM   PA10          D0              TIM1_CH3(AF6)
+ *   モーター2 後進 PWM   PA7           A6              TIM17_CH1(AF1)。TIM1_CH4(PA11)は CAN と重なるので使わない
+ *   PWM 1 本 + 方向ピンのドライバー(make DRIVER=dir):
  *   モーター1 PWM        PA8           D9              TIM1_CH1(AF6)
  *   モーター2 PWM        PA9           D1              TIM1_CH2(AF6)
  *   モーター1 方向       PB0           D3              GPIO 出力
@@ -19,6 +25,8 @@
 
 #include "stm32f3xx_hal.h"
 
+#include "app_config.h"
+
 #define MOTOR1_DIR_Pin GPIO_PIN_0
 #define MOTOR1_DIR_GPIO_Port GPIOB
 #define MOTOR2_DIR_Pin GPIO_PIN_1
@@ -32,6 +40,7 @@ extern CAN_HandleTypeDef hcan;
 extern TIM_HandleTypeDef htim1;
 extern TIM_HandleTypeDef htim2;
 extern TIM_HandleTypeDef htim3;
+extern TIM_HandleTypeDef htim17;
 extern UART_HandleTypeDef huart2;
 
 void HAL_TIM_MspPostInit(TIM_HandleTypeDef *htim);

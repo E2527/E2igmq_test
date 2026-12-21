@@ -41,6 +41,14 @@
  * (フラッシュを書く 20〜40 ms の間は、制御が止まるため) */
 #define APP_STORE_IDLE_SPEED 0.5f
 
+/* モータードライバーの入力の形(README の「ピンの割り当て」)
+ *   1 = 前進 PWM + 後進 PWM(チームの自作ドライバー。1 枚でモーター 1 個)
+ *   0 = PWM 1 本 + 方向ピン(DIR / PHASE)
+ * make DRIVER=dir で 0 になる */
+#ifndef APP_DRIVER_TWO_PWM
+#define APP_DRIVER_TWO_PWM 1
+#endif
+
 /* 回る向き・数える向きが逆なら -1 にする */
 #define APP_MOTOR1_DIR_SIGN 1
 #define APP_MOTOR1_ENC_SIGN 1

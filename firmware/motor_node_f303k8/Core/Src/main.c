@@ -5,7 +5,7 @@
  * 実際の速度を返す。CubeMX が生成するコードと同じ形で、周辺回路の初期化を書いてある。
  *
  * クロック: HSI 8 MHz → PLL(HSI/2 × 16)→ SYSCLK 64 MHz
- *           APB1 = 32 MHz(CAN、TIM2、TIM3)、APB2 = 64 MHz(TIM1)
+ *           APB1 = 32 MHz(CAN、TIM2、TIM3)、APB2 = 64 MHz(TIM1、TIM17)
  */
 #include "main.h"
 
@@ -15,6 +15,7 @@ CAN_HandleTypeDef hcan;
 TIM_HandleTypeDef htim1;
 TIM_HandleTypeDef htim2;
 TIM_HandleTypeDef htim3;
+TIM_HandleTypeDef htim17;
 UART_HandleTypeDef huart2;
 
 static void SystemClock_Config(void);
@@ -23,6 +24,7 @@ static void MX_CAN_Init(void);
 static void MX_TIM1_Init(void);
 static void MX_TIM2_Init(void);
 static void MX_TIM3_Init(void);
+static void MX_TIM17_Init(void);
 static void MX_USART2_UART_Init(void);
 
 /* 起動: クロックと周りの部品を準備してから、アプリ(app.c など)を回し続ける */
@@ -36,6 +38,7 @@ int main(void)
     MX_TIM1_Init();
     MX_TIM2_Init();
     MX_TIM3_Init();
+    MX_TIM17_Init();
     MX_USART2_UART_Init();
 
     app_init();
@@ -69,16 +72,21 @@ static void SystemClock_Config(void)
     }
 }
 
-/* ピンの設定(モーターの向きのピン・状態 LED・外付け LED) */
+/* ピンの設定(モーターの向きのピン・状態 LED・外付け LED)
+ * 前進 PWM + 後進 PWM のドライバーのときは、向きのピンを使わない(ほかの用途に空けておく) */
 static void MX_GPIO_Init(void)
 {
     __HAL_RCC_GPIOA_CLK_ENABLE();
     __HAL_RCC_GPIOB_CLK_ENABLE();
 
-    HAL_GPIO_WritePin(GPIOB, MOTOR1_DIR_Pin | MOTOR2_DIR_Pin | LED_Pin, GPIO_PIN_RESET);
+    uint16_t out_pins = LED_Pin;
+#if !APP_DRIVER_TWO_PWM
+    out_pins |= MOTOR1_DIR_Pin | MOTOR2_DIR_Pin;
+#endif
+    HAL_GPIO_WritePin(GPIOB, out_pins, GPIO_PIN_RESET);
 
     GPIO_InitTypeDef g = {0};
-    g.Pin = MOTOR1_DIR_Pin | MOTOR2_DIR_Pin | LED_Pin;
+    g.Pin = out_pins;
     g.Mode = GPIO_MODE_OUTPUT_PP;
     g.Pull = GPIO_NOPULL;
     g.Speed = GPIO_SPEED_FREQ_LOW;
@@ -112,7 +120,8 @@ static void MX_CAN_Init(void)
     }
 }
 
-/* TIM1: 2 個のモーターの PWM。20 kHz: 64 MHz / (Prescaler 0 + 1) / (Period 3199 + 1) */
+/* TIM1: モーターの PWM。20 kHz: 64 MHz / (Prescaler 0 + 1) / (Period 3199 + 1)
+ * PWM 1 本 + 方向ピンなら CH1 / CH2、前進 PWM + 後進 PWM なら CH1 / CH2 / CH3(4 本目は TIM17) */
 static void MX_TIM1_Init(void)
 {
     htim1.Instance = TIM1;
@@ -146,6 +155,11 @@ static void MX_TIM1_Init(void)
         || HAL_TIM_PWM_ConfigChannel(&htim1, &oc, TIM_CHANNEL_2) != HAL_OK) {
         Error_Handler();
     }
+#if APP_DRIVER_TWO_PWM
+    if (HAL_TIM_PWM_ConfigChannel(&htim1, &oc, TIM_CHANNEL_3) != HAL_OK) {
+        Error_Handler();
+    }
+#endif
 
     TIM_BreakDeadTimeConfigTypeDef bdt = {0};
     bdt.OffStateRunMode = TIM_OSSR_DISABLE;
@@ -163,6 +177,37 @@ static void MX_TIM1_Init(void)
         Error_Handler();
     }
     HAL_TIM_MspPostInit(&htim1);
+}
+
+/* TIM17: モーター2 の後進の PWM(前進 PWM + 後進 PWM のときだけ)。TIM1 と同じ 20 kHz
+ * (64 MHz / (Prescaler 0 + 1) / (Period 3199 + 1))。TIM1 には CH4 もあるが、ピン(PA11)が CAN と重なる */
+static void MX_TIM17_Init(void)
+{
+#if APP_DRIVER_TWO_PWM
+    htim17.Instance = TIM17;
+    htim17.Init.Prescaler = 0;
+    htim17.Init.CounterMode = TIM_COUNTERMODE_UP;
+    htim17.Init.Period = 3199;
+    htim17.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+    htim17.Init.RepetitionCounter = 0;
+    htim17.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_ENABLE;
+    if (HAL_TIM_PWM_Init(&htim17) != HAL_OK) {
+        Error_Handler();
+    }
+
+    TIM_OC_InitTypeDef oc = {0};
+    oc.OCMode = TIM_OCMODE_PWM1;
+    oc.Pulse = 0;
+    oc.OCPolarity = TIM_OCPOLARITY_HIGH;
+    oc.OCNPolarity = TIM_OCNPOLARITY_HIGH;
+    oc.OCFastMode = TIM_OCFAST_DISABLE;
+    oc.OCIdleState = TIM_OCIDLESTATE_RESET;
+    oc.OCNIdleState = TIM_OCNIDLESTATE_RESET;
+    if (HAL_TIM_PWM_ConfigChannel(&htim17, &oc, TIM_CHANNEL_1) != HAL_OK) {
+        Error_Handler();
+    }
+    HAL_TIM_MspPostInit(&htim17);
+#endif
 }
 
 /* エンコーダ(4 逓倍)。カウンタは 16 ビットとして使う(motor.c の enc_delta16) */
@@ -228,13 +273,19 @@ static void MX_USART2_UART_Init(void)
     }
 }
 
-/* 回復できないエラー。モーターを止め、LED を速く点滅させ続ける */
+/* 回復できないエラー。モーターを止め、LED を速く点滅させ続ける。
+ * PWM はタイマーが自分で出し続けるので、モーターに使う出力を全部 0 にしないと、回ったままになる
+ * (使っていないチャンネルを 0 にしても害はないので、ドライバーの形では分けない) */
 void Error_Handler(void)
 {
     __disable_irq();
     if (htim1.Instance != NULL) {
         __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, 0);
         __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_2, 0);
+        __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_3, 0);
+    }
+    if (htim17.Instance != NULL) {               /* モーター2 の後進(前進 PWM + 後進 PWM のとき) */
+        __HAL_TIM_SET_COMPARE(&htim17, TIM_CHANNEL_1, 0);
     }
     while (1) {
         HAL_GPIO_TogglePin(LED_GPIO_Port, LED_Pin);
