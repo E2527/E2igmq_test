@@ -273,13 +273,19 @@ static void MX_USART2_UART_Init(void)
     }
 }
 
-/* 回復できないエラー。モーターを止め、LED を速く点滅させ続ける */
+/* 回復できないエラー。モーターを止め、LED を速く点滅させ続ける。
+ * PWM はタイマーが自分で出し続けるので、モーターに使う出力を全部 0 にしないと、回ったままになる
+ * (使っていないチャンネルを 0 にしても害はないので、ドライバーの形では分けない) */
 void Error_Handler(void)
 {
     __disable_irq();
     if (htim1.Instance != NULL) {
         __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, 0);
         __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_2, 0);
+        __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_3, 0);
+    }
+    if (htim17.Instance != NULL) {               /* モーター2 の後進(前進 PWM + 後進 PWM のとき) */
+        __HAL_TIM_SET_COMPARE(&htim17, TIM_CHANNEL_1, 0);
     }
     while (1) {
         HAL_GPIO_TogglePin(LED_GPIO_Port, LED_Pin);
