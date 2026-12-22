@@ -15,6 +15,7 @@ CAN は ID が小さいほど優先されるので、指令は状態より先に
 STM32 1 枚でモーター 2 個を速度制御する(デューティ比は STM32 が PID で決める):
     指令 … [モーター 1 の目標速度, モーター 2 の目標速度] [rad/s]
     状態 … [モーター 1 の実際の速度, モーター 2 の実際の速度] [rad/s]
+           エンコーダが動かないので止めているときは [NaN, 故障したモーター(1 / 2 / 3 = 両方)]
 """
 
 import math
@@ -48,6 +49,8 @@ PARAMS = {
     12: ('angle_ff', '向きのフィードフォワード(0〜1)', '', 'swerve'),
     13: ('max_steer_rate', '向きを変える最大の速さ', 'rad/s', 'swerve'),
     20: ('angle', '今の向き(書くと、今の向きをその値にする)', 'rad', 'swerve'),
+    21: ('fault', 'エンコーダの故障で止めたモーター(1 / 2 / 3 = 両方。0 を書くと、もどす)', '',
+         'all'),
     30: ('store', 'ゲインの保存(書く: 1 = フラッシュに保存、0 = 保存を消す)', '', 'all'),
 }
 PARAM_IDS = {name: pid for pid, (name, _, _, _) in PARAMS.items()}
@@ -144,6 +147,20 @@ def reply_to_list(data: bytes) -> list:
     """返事のバイト列を、stm<ID>/param_reply の中身 [番号, 結果, 今の値] にする."""
     param_id, status, value = unpack_param_reply(data)
     return [float(param_id), float(status), float(value)]
+
+
+def fault_of(values):
+    """状態が「エンコーダの故障で止めている」なら、故障したモーター(1 / 2 / 3 = 両方)。ちがえば 0."""
+    if len(values) == 2 and math.isnan(values[0]) and values[1] in (1.0, 2.0, 3.0):
+        return int(values[1])
+    return 0
+
+
+def fault_text(fault):
+    """故障の説明の文(ログと /diagnostics に出す)."""
+    motor = {1: 'モーター1', 2: 'モーター2', 3: 'モーター1 と 2'}.get(fault, 'モーター')
+    return (f'{motor} が回ったと測れないので、止めました'
+            '(エンコーダの線・モーターの線と電源・引っかかりを確認)')
 
 
 def device_of(can_id: int, base: int):

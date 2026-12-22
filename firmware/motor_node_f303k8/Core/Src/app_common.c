@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "app_config.h"
+#include "link.h"
 #include "main.h"
 
 /* リンカスクリプト(STM32F303K8Tx_FLASH.ld)の、ゲインの保存用のページ */
@@ -128,4 +129,31 @@ void app_status_led(uint32_t now, bool running)
         s_last_toggle = now;
         HAL_GPIO_TogglePin(LED_GPIO_Port, LED_Pin);
     }
+}
+
+void app_guard_update(encoder_guard_t *guard, const motor_t motors[2], float dt)
+{
+    for (int i = 0; i < 2; i++) {
+        encoder_guard_update(guard, i, motors[i].duty, motors[i].pid.max_duty,
+                             motors[i].speed.speed, motors[i].delta, dt);
+    }
+}
+
+void app_send_state(const encoder_guard_t *guard, const float state[2])
+{
+    if (guard->fault != 0u) {
+        /* エンコーダの値は信じられないので、NaN にする。Pi の足回りは NaN を「状態が届いていない」と
+         * みなして、ほかのモジュールも止める(1 つだけ止まると、ロボットが勝手に曲がるため) */
+        const float broken[2] = {NAN, (float)guard->fault};
+        link_set_state(broken, 2);
+        return;
+    }
+    link_set_state(state, 2);
+}
+
+void app_fault_led(uint32_t now)
+{
+    uint32_t phase = now % 1000u;
+    bool on = phase < 100u || (phase >= 200u && phase < 300u);
+    HAL_GPIO_WritePin(LED_GPIO_Port, LED_Pin, on ? GPIO_PIN_SET : GPIO_PIN_RESET);
 }

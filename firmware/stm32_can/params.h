@@ -35,6 +35,7 @@
 #define PARAM_ID_ANGLE_FF 12
 #define PARAM_ID_MAX_STEER_RATE 13
 #define PARAM_ID_ANGLE 20           /* スワーブの今の向き [rad]。書くと、今の向きをその値にする(0 で「今を前」) */
+#define PARAM_ID_FAULT 21           /* エンコーダの故障で止めたモーター(1 / 2 / 3 = 両方、0 = なし)。0 を書くと、もどす */
 #define PARAM_ID_STORE 30           /* ゲインの保存。書く: 1 = フラッシュに保存、0 = 保存を消す。読む: 下の PARAM_STORE_* */
 
 /* PARAM_ID_STORE を読んだときの値 */

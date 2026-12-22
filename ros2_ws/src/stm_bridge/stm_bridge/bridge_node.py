@@ -50,6 +50,7 @@ class StmBridge(Node):
         self.commands = {}        # ID -> (受け取った時刻, data)
         self.last_state = {}      # ID -> 最後に状態が届いた時刻
         self.rx_count = dict.fromkeys(self.device_ids, 0)
+        self.faults = {}          # ID -> エンコーダの故障で止まっているモーター(1 / 2 / 3)
         self.tx_errors = 0
         self.diag_count = dict.fromkeys(self.device_ids, 0)   # /diagnostics 用(1 秒ごとに数え直す)
         self.diag_tx_errors = 0
@@ -167,6 +168,13 @@ class StmBridge(Node):
             self.last_state[dev_id] = time.monotonic()
             self.rx_count[dev_id] += 1
             self.diag_count[dev_id] += 1
+        fault = protocol.fault_of(values)
+        self.faults[dev_id] = fault
+        if fault:
+            # 流さない → 足回りは「状態が届いていない」とみなして、ほかのモジュールも止める
+            self.get_logger().error(f'stm{dev_id}: {protocol.fault_text(fault)}',
+                                    throttle_duration_sec=5.0)
+            return
         self.state_pubs[dev_id].publish(Float32MultiArray(data=values))
 
     def report(self):
@@ -220,6 +228,9 @@ class StmBridge(Node):
             last = self.last_state.get(dev_id)
             if last is None or now - last > self.state_timeout_s:
                 level, message = DiagnosticStatus.ERROR, '状態が届いていません(配線・電源・ID を確認)'
+            elif self.faults.get(dev_id):
+                level = DiagnosticStatus.ERROR
+                message = protocol.fault_text(self.faults[dev_id])
             elif rate < self.expected_state_hz * 0.5:
                 level, message = DiagnosticStatus.WARN, '状態の届く回数が少ない'
             else:

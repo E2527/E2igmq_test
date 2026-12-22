@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "encoder_guard.h"
 #include "motor.h"
 #include "param_store.h"
 
@@ -18,6 +19,15 @@ const param_storage_t *app_param_storage(motor_t motors[2]);
 
 /* 2 個のモーターが止まっているか(ゲインを保存してよいか)。speed は測った速さ [rad/s] */
 bool app_motors_idle(float speed1, float speed2);
+
+/* 出したデューティ比と測った回転を見比べて、エンコーダの故障を見張る(motor_control のあとに呼ぶ) */
+void app_guard_update(encoder_guard_t *guard, const motor_t motors[2], float dt);
+
+/* Pi に状態を送る。故障で止めているときは [NaN, 故障したモーター(1 / 2 / 3 = 両方)] を送る */
+void app_send_state(const encoder_guard_t *guard, const float state[2]);
+
+/* エンコーダの故障で止めているときの LED: 短く 2 回光って休む(1 秒ごと) */
+void app_fault_led(uint32_t now);
 
 /* 状態 LED(LD3)を点滅させる。running: ゆっくり(指令あり)、そうでなければ速く(指令なし) */
 void app_status_led(uint32_t now, bool running);

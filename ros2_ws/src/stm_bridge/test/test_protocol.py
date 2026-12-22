@@ -110,6 +110,16 @@ def test_param_messages():
         protocol.unpack_param_reply(b'\x01')
 
 
+def test_fault_of_reads_stopped_state():
+    nan = float('nan')
+    data = protocol.pack_floats([nan, 3.0])
+    assert protocol.fault_of(protocol.unpack_floats(data)) == 3
+    assert protocol.fault_of([0.0, 1.0]) == 0           # ふつうの状態
+    assert protocol.fault_of([nan, nan]) == 0           # ただの壊れた値
+    assert protocol.fault_of([]) == 0
+    assert 'モーター2' in protocol.fault_text(2)
+
+
 def test_filters_split_directions():
     def passes(filt, can_id):
         return (can_id & filt[1]) == (filt[0] & filt[1])

@@ -25,8 +25,9 @@ TUNABLE = [(1, 'APP_KP'), (2, 'APP_KI'), (3, 'APP_KFF'), (4, 'APP_MAX_DUTY'),
            (12, 'APP_SWERVE_ANGLE_FF'), (13, 'APP_SWERVE_MAX_STEER_RATE')]
 FIRMWARE_ID = protocol.PARAM_IDS['firmware']
 ANGLE_ID = protocol.PARAM_IDS['angle']
+FAULT_ID = protocol.PARAM_IDS['fault']
 STORE_ID = protocol.PARAM_IDS['store']
-READ_IDS = [FIRMWARE_ID] + [pid for pid, _ in TUNABLE] + [ANGLE_ID, STORE_ID]
+READ_IDS = [FIRMWARE_ID] + [pid for pid, _ in TUNABLE] + [ANGLE_ID, FAULT_ID, STORE_ID]
 
 
 def store_text(entry):
@@ -40,6 +41,19 @@ def store_text(entry):
     if status != protocol.PARAM_OK:
         return '保存の様子: ' + protocol.PARAM_STATUS_TEXT.get(status, f'結果 {status}')
     return '保存の様子: ' + protocol.STORE_TEXT.get(int(round(value)), f'{value:g}')
+
+
+def fault_text(entry):
+    """エンコーダの見張りの様子の文(entry は (値, 結果, 何秒前)。なければ None)."""
+    if entry is None:
+        return '様子: --'
+    value, status, _age = entry
+    if status == protocol.PARAM_UNKNOWN:
+        return '様子: このファームウェアには見張りがありません(古い版。書き込み直すと使えます)'
+    if status != protocol.PARAM_OK:
+        return '様子: ' + protocol.PARAM_STATUS_TEXT.get(status, f'結果 {status}')
+    fault = int(round(value))
+    return '様子: ' + (protocol.fault_text(fault) if fault else '止まっていません')
 
 
 def firmware_kind(values):
@@ -132,6 +146,21 @@ class TuneTab(QScrollArea):
         angle_layout.addWidget(hint)
         column.addWidget(self.angle_group)
 
+        fault = QGroupBox('エンコーダの見張り(回ったと測れないと、STM32 が自分で止まる)')
+        fault_layout = QVBoxLayout(fault)
+        self.fault_label = QLabel('様子: --')
+        self.fault_label.setWordWrap(True)
+        fault_layout.addWidget(self.fault_label)
+        clear = QPushButton('止まった STM32 をもどす')
+        clear.setFocusPolicy(Qt.NoFocus)
+        clear.clicked.connect(self.clear_fault)
+        fault_layout.addWidget(clear)
+        fault_hint = QLabel('線を直して、操縦をやめてから押します。スワーブは、止まっている間に向きがずれる'
+                            'ことがあるので、先に上の「今の向きを 0(前)にする」で合わせ直します。')
+        fault_hint.setWordWrap(True)
+        fault_layout.addWidget(fault_hint)
+        column.addWidget(fault)
+
         store = QGroupBox('STM32 に保存(電源を切っても残る)')
         store_layout = QVBoxLayout(store)
         self.store_label = QLabel('保存の様子: --')
@@ -211,6 +240,14 @@ class TuneTab(QScrollArea):
         self.message = f'{name} = {value:g} を ' + '、'.join(f'stm{i}' for i in targets) + ' に送りました'
         return targets
 
+    def clear_fault(self):
+        """故障で止まった STM32 を、また動けるようにする(急に動くことがあるので、先に確かめる)."""
+        answer = QMessageBox.question(
+            self, '止まった STM32 をもどす', '線を直しましたか。ロボットのまわりは安全ですか。\n'
+            '指令が届いていると、もどしたとたんに動きます')
+        if answer == QMessageBox.Yes:
+            self.send(FAULT_ID, 0.0)
+
     def store(self, save):
         """今のゲインを STM32 のフラッシュに保存する(save が False なら、保存を消す)."""
         if not save:
@@ -279,5 +316,6 @@ class TuneTab(QScrollArea):
         self.angle_group.setVisible(kind == 'swerve')
         if angle is not None and angle[1] == protocol.PARAM_OK:
             self.angle_label.setText(f'今の向き: {angle[0]:+.3f} rad({angle[0] * 57.2958:+.1f}°)')
+        self.fault_label.setText(fault_text(values.get(FAULT_ID)))
         self.store_label.setText(store_text(values.get(STORE_ID)))
         self.config.setPlainText(config_text(values))
