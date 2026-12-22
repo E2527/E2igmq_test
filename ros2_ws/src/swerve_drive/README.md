@@ -1,6 +1,6 @@
 # swerve_drive — 独立ステアリング(スワーブ)の足回り
 
-独立ステアリングのモジュール(ふつうは 4 個。2 個以上なら何個でもよい)で、全方向に動く足回りを動かす ROS 2 パッケージです。
+独立ステアリングのモジュール(今は 3 個。2 個以上なら何個でもよい。変え方は「[モジュールの数を変える](#モジュールの数を変える)」)で、全方向に動く足回りを動かす ROS 2 パッケージです。
 ロボット全体の目標速度 `/cmd_vel` を、各モジュールの「向き」と「タイヤの速さ」に変えて STM32 に送り、
 STM32 から返ってくる実際の向きと速さから、ロボットがどれだけ動いたか(オドメトリ)を計算します。
 
@@ -11,7 +11,7 @@ STM32 から返ってくる実際の向きと速さから、ロボットがど�
  キーボード(WASD)─ robot_console ───────┼──────────────▶ cmd_vel_mux ─▶ /cmd_vel ─▶ swerve_node ─▶ stm1〜3/command ─▶ stm_bridge ─▶ STM32 × 3
  自動操縦(Nav2。robot_nav)─── cmd_vel_nav ──────────────▶   (手が優先)  (vx, vy, ω)    │       [向き, タイヤの速さ]   (CAN / USB シリアル)
                                                             │
-                         /odom、TF(odom → base_link) ◀─────┴─── stm1〜4/state ◀───────────────────────────┘
+                         /odom、TF(odom → base_link) ◀─────┴─── stm1〜3/state ◀───────────────────────────┘
                          /swerve/markers(コンソールや rviz2 の矢印)   [今の向き, 今のタイヤの速さ]
 ```
 
@@ -274,7 +274,7 @@ swerve_node(本物)─ [向き, 速さ] ─▶ ファームウェアの計算(�
 
 ### 2. 実機を PC から Wi-Fi で操縦する
 
-> **STM32 には、スワーブ用のファームウェア(`make APP=swerve NODE_ID=1〜4`)を書き込みます**(`firmware/motor_node_f303k8/README.md` の「スワーブのモジュール」)。モーター 2 個の速度制御用(`APP` なし)を書き込んだ基板に対して `drive` / `swerve.launch.py` を起動しないでください。`[向き, タイヤの速さ]` の「向き」が、モーター 1 の目標速度として使われてしまいます。
+> **STM32 には、スワーブ用のファームウェア(`make APP=swerve LINK=uart NODE_ID=1〜3`。`NODE_ID` は `swerve.yaml` の `device_ids`)を書き込みます**(`firmware/motor_node_f303k8/README.md` の「スワーブのモジュール」)。モーター 2 個の速度制御用(`APP` なし)を書き込んだ基板に対して `drive` / `swerve.launch.py` を起動しないでください。`[向き, タイヤの速さ]` の「向き」が、モーター 1 の目標速度として使われてしまいます。
 
 ```
 【PC】コンソール(WASD)/ ゲームパッド ── cmd_vel_teleop、停止 ──(Wi-Fi)──▶【Pi】drive(cmd_vel_mux + swerve_node + stm_bridge)─▶ STM32 × 3
