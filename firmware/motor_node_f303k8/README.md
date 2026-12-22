@@ -52,7 +52,7 @@ make NODE_ID=2 -j4        # ID 2 の基板用 → build/node2/
 make TEST_MODE=1 -j4      # CAN なしで回る配線確認用 → build/node1-test/
 make LINK=uart -j4        # CAN の代わりに USB シリアルで通信 → build/node1-uart/
 make LINK=uart APP=led -j4  # 送った値で LED を点滅させるデモ → build/node1-uart-led/
-make APP=swerve NODE_ID=1 -j4  # スワーブのモジュール(前)→ build/node1-swerve/
+make APP=swerve LINK=uart NODE_ID=1 -j4  # スワーブのモジュール(前)。USB シリアル → build/node1-uart-swerve/
 ```
 
 最後に Flash と RAM の使用量が表示されます(Flash 約 14〜24 KB / 62 KB、RAM 約 2 KB / 12 KB。Flash の最後の 2 KB(`PARAMS`)は、ゲインの保存用に空けてある)。
