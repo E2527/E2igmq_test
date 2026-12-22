@@ -15,10 +15,21 @@
 NODE_ID ?= 1
 TEST_MODE ?= 0
 LINK ?= can
-DRIVER ?= pwm2
+# 書かなければ app_config.h の APP_DRIVER_TWO_PWM のまま(いつも -D で渡すと、書き換えても効かない)
+DRIVER ?=
 APP ?= motor
 TARGET = motor_node
-BUILD_DIR = build/node$(NODE_ID)$(if $(filter uart,$(LINK)),-uart)$(if $(filter-out motor,$(APP)),-$(APP))$(if $(filter 1,$(TEST_MODE)),-test)$(if $(filter dir,$(DRIVER)),-dir)
+
+# 書きまちがい(LINK=UART など)を、だまって別の設定でビルドしない
+ifeq ($(filter can uart,$(LINK)),)
+$(error LINK は can か uart にしてください(今は「$(LINK)」))
+endif
+ifneq ($(DRIVER),)
+ifeq ($(filter pwm2 dir,$(DRIVER)),)
+$(error DRIVER は pwm2 か dir にしてください(今は「$(DRIVER)」))
+endif
+endif
+BUILD_DIR = build/node$(NODE_ID)$(if $(filter uart,$(LINK)),-uart)$(if $(filter-out motor,$(APP)),-$(APP))$(if $(filter 1,$(TEST_MODE)),-test)$(if $(DRIVER),-$(DRIVER))
 
 # アプリ本体: motor → app.c、led → app_led.c、swerve → app_swerve.c
 APP_SOURCE = $(if $(filter motor,$(APP)),Core/Src/app.c,Core/Src/app_$(APP).c)
@@ -58,7 +69,8 @@ SZ = $(PREFIX)size
 
 MCU = -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard
 C_DEFS = -DUSE_HAL_DRIVER -DSTM32F303x8 -DAPP_NODE_ID=$(NODE_ID) -DAPP_TEST_MODE=$(TEST_MODE) \
-	-DAPP_LINK_UART=$(if $(filter uart,$(LINK)),1,0) -DAPP_DRIVER_TWO_PWM=$(if $(filter dir,$(DRIVER)),0,1)
+	-DAPP_LINK_UART=$(if $(filter uart,$(LINK)),1,0) \
+	$(if $(DRIVER),-DAPP_DRIVER_TWO_PWM=$(if $(filter dir,$(DRIVER)),0,1))
 C_INCLUDES = -ICore/Inc -I$(COMMON) -I$(HAL)/Inc -I$(DEVICE)/Include -I$(LIB)/cmsis-core/Include
 
 CFLAGS = $(MCU) $(C_DEFS) $(C_INCLUDES) -std=gnu11 -O2 -g3 -Wall -Wextra \

@@ -44,7 +44,7 @@
 /* モータードライバーの入力の形(README の「ピンの割り当て」)
  *   1 = 前進 PWM + 後進 PWM(チームの自作ドライバー。1 枚でモーター 1 個)
  *   0 = PWM 1 本 + 方向ピン(DIR / PHASE)
- * make DRIVER=dir で 0 になる */
+ * make DRIVER=dir なら 0、make DRIVER=pwm2 なら 1 になる(書かなければ、ここの値) */
 #ifndef APP_DRIVER_TWO_PWM
 #define APP_DRIVER_TWO_PWM 1
 #endif

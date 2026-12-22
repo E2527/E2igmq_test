@@ -13,7 +13,7 @@
 ## 全体の構成
 
 ```
- 【PC】                          【Raspberry Pi(ロボットに載せる)】          【STM32 × 4】
+ 【PC】                          【Raspberry Pi(ロボットに載せる)】          【STM32 × 3】
  ロボットコンソール(操縦・状態)    足回りの計算(swerve_drive / omni_drive)      モーターの速度制御
  ゲームパッド                       ↓                                           (エンコーダ + PID)
    │                               stm_bridge ── CAN / USB シリアル ─────────▶ スワーブなら

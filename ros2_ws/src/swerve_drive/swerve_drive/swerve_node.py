@@ -34,7 +34,7 @@ from tf2_ros import TransformBroadcaster
 from visualization_msgs.msg import Marker, MarkerArray
 
 from . import drive_guard, live_params, robot_status
-from .kinematics import cosine_scale, integrate_pose, Module, SwerveKinematics
+from .kinematics import cosine_scale, integrate_pose, Module, StopHold, SwerveKinematics
 
 # /odom の速さのばらつき(標準偏差)。前後・左右 [m/s] と、回る速さ [rad/s]
 ODOM_SPEED_STD = 0.05
@@ -92,6 +92,7 @@ class SwerveNode(Node):
         self.cmd = (0.0, 0.0, 0.0)
         self.cmd_time = None
         self.target_angles = [0.0] * n          # 最後に送った向き(止まるときはこの向きのまま)
+        self.stop_hold = StopHold(n)            # 止まり始めの間、向きの目標を固定する
         self.measured = [None] * n              # モジュールごとの (受け取った時刻, 向き, 速さ)
         self.pose = [0.0, 0.0, 0.0]             # オドメトリ: 地図上の x, y, 向き
         self.last_update = time.monotonic()
@@ -199,6 +200,7 @@ class SwerveNode(Node):
         # 180° 反転の判断には、実際の向きがわかればそれを、なければ前回の目標を使う
         current = states[0] if states else self.target_angles
         commands = self.kinematics.inverse(vx, vy, omega, current)
+        self.stop_hold.apply(commands, states[0] if states else None, now)
         for i, c in enumerate(commands):
             speed = c.wheel_speed
             if self.use_cosine_scale and states:

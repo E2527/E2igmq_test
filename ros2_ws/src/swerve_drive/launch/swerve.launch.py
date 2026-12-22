@@ -8,7 +8,7 @@
     # ゲームパッドでも操縦する / rviz2 も開く
     ros2 launch swerve_drive swerve.launch.py sim:=true console:=true joy:=true rviz:=true
 
-    # 実機(stm_bridge で STM32 × 4 とつなぐ)。PC から Wi-Fi で操縦するときは joy なしで起動し、
+    # 実機(stm_bridge で STM32 × 3 とつなぐ)。PC から Wi-Fi で操縦するときは joy なしで起動し、
     # PC で teleop.launch.py を起動する
     ros2 launch swerve_drive swerve.launch.py can_interface:=can0
 

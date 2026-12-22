@@ -52,7 +52,7 @@ make NODE_ID=2 -j4        # ID 2 の基板用 → build/node2/
 make TEST_MODE=1 -j4      # CAN なしで回る配線確認用 → build/node1-test/
 make LINK=uart -j4        # CAN の代わりに USB シリアルで通信 → build/node1-uart/
 make LINK=uart APP=led -j4  # 送った値で LED を点滅させるデモ → build/node1-uart-led/
-make APP=swerve NODE_ID=1 -j4  # スワーブのモジュール(左前)→ build/node1-swerve/
+make APP=swerve NODE_ID=1 -j4  # スワーブのモジュール(前)→ build/node1-swerve/
 ```
 
 最後に Flash と RAM の使用量が表示されます(Flash 約 14〜24 KB / 62 KB、RAM 約 2 KB / 12 KB。Flash の最後の 2 KB(`PARAMS`)は、ゲインの保存用に空けてある)。
@@ -185,10 +185,9 @@ Pi ──[目標の向き rad, タイヤの速さ rad/s]──▶ STM32 ─┬�
 
 | モジュール | ビルド |
 |---|---|
-| 左前 | `make APP=swerve NODE_ID=1` |
-| 右前 | `make APP=swerve NODE_ID=2` |
-| 左後 | `make APP=swerve NODE_ID=3` |
-| 右後 | `make APP=swerve NODE_ID=4` |
+| 前(`front`) | `make APP=swerve LINK=uart NODE_ID=1` |
+| 左後(`rear_left`) | `make APP=swerve LINK=uart NODE_ID=2` |
+| 右後(`rear_right`) | `make APP=swerve LINK=uart NODE_ID=3` |
 
 **向きの基準**:今は、**電源を入れた(リセットした)ときの向きを「まっすぐ前」**とします。起動する前に、モジュールを手でまっすぐ前に向けてください。起動したあとにずれたときは、モジュールを手でまっすぐ前に向けてから、ロボットコンソールの「調整」タブの **「今の向きを 0(前)にする」** を押すと、合わせ直せます(書き込み直しも、電源の入れ直しもいらない)。絶対角度センサーを付けたら、`app_swerve.c` の `update_module_angle()` でセンサーを読むように書き換えます(Pi 側は変えなくてよい)。
 
@@ -200,12 +199,12 @@ Pi ──[目標の向き rad, タイヤの速さ rad/s]──▶ STM32 ─┬�
 | `APP_SWERVE_STEER_RATIO` | 2 個のモーターが同じ向きに 1 rad 回ると、モジュールが何 rad 回るか |
 | `APP_SWERVE_WHEEL_RATIO` | 2 個のモーターが逆向きに 1 rad ずつ回ると、タイヤが何 rad 回るか |
 | `APP_SWERVE_COUPLING` | モジュールだけを回したときに、タイヤが一緒に回る割合(ふつうは 0) |
+| `APP_SWERVE_MAX_MOTOR_SPEED` | モーター 1 個の最大の速さ [rad/s] |
 | `APP_SWERVE_ANGLE_KP` / `APP_SWERVE_MAX_STEER_RATE` | 向きを合わせる強さと、最大の速さ |
 | `APP_SWERVE_ANGLE_FF` | 目標の向きの変わる速さを先に足す割合(0〜1)。ロボットが回りながら走るときに、向きが遅れるなら 1 |
 | `APP_SWERVE_ANGLE_KD` | ブレーキ。向きが行き過ぎて揺れるなら 0.1〜0.5 くらい(0 で使わない) |
 
 ゲインは、ロボットコンソールの「調整」タブで、書き込み直さずに試せます。「調整」タブの「**STM32 に保存**」を押すと、STM32 のフラッシュ(最後の 2 KB のページ)に保存して、電源を切っても残ります(ロボットを止めているときだけ。書く間、約 0.04 秒、制御が止まるため)。`app_config.h` を書き換えて書き込み直すと、保存した値ではなく `app_config.h` の値になります(「保存を消す」でも、次の起動から `app_config.h` の値にもどる)。
-| `APP_SWERVE_MAX_MOTOR_SPEED` | モーター 1 個の最大の速さ [rad/s] |
 
 **初めて動かすとき**(タイヤを浮かせて)
 
@@ -257,6 +256,8 @@ CAN を使う前に、どちらかにします。
 | `APP_MOTOR1_DIR_SIGN` など | 回る向き・数える向きが逆なら -1 |
 
 ## 初めて動かすときの順番
+
+> **エンコーダをつなぐまで、`TEST_MODE` や操縦でモーターを回さないでください。** 速度をエンコーダで測っているので、つながっていないと「回っていない」と判断して、約 0.2 秒で出力を上限(95 %)まで上げ、そのまま回り続けます。エンコーダの線が抜けたときも同じです。
 
 1. **配線の確認**:ホイールを浮かせて `make TEST_MODE=1` を書き込みます。CAN なしで両方のモーターが前向きに 5 rad/s で回るはずです。
    - 逆に回る → `APP_MOTOR1_DIR_SIGN` を -1
