@@ -4,6 +4,7 @@ import os
 import pytest
 from swerve_drive import firmware_sim
 from swerve_drive import setup_files
+from swerve_drive.kinematics import Module, StopHold, SwerveKinematics
 
 
 def _firmware_dir():
@@ -35,6 +36,31 @@ def test_swerve_module_turns_and_drives(lib):
         assert abs(true_wheel - wheel) < 0.3
         out = sim.run(math.pi / 2, 3.0, False, 1.0)    # 指令が途切れたら止まる
         assert abs(out[3]) < 0.1
+    finally:
+        sim.close()
+
+
+def test_stopping_while_steering_stays_put(lib):
+    # 向きを変えている途中で止めたら、その場で止まる。swerve_node と同じく、測った向きから
+    # 20 ms ごとに指令を作る(前は、止めたあとも 70° 以上回り続けた)
+    kinematics = SwerveKinematics([Module('front', 0.15, 0.0), Module('rear', -0.15, 0.0)],
+                                  wheel_radius=0.03, max_wheel_speed=30.0)
+    hold = StopHold(2)
+    sim = firmware_sim.SwerveSim(lib)
+    try:
+        angle, angle_at_stop, now = 0.0, None, 0.0
+        while now < 3.0:
+            vy = 0.5 if now < 0.15 else 0.0
+            if vy == 0.0 and angle_at_stop is None:
+                angle_at_stop = angle
+            commands = kinematics.inverse(0.0, vy, 0.0, [angle, angle])
+            command = hold.apply(commands, [angle, angle], now)[0]
+            angle = sim.run(command.angle, command.wheel_speed, True, 0.02)[0]
+            now += 0.02
+            if angle_at_stop is not None:
+                # 勢いで少し(約 10°)行き過ぎてから戻るのは、ふつうの動き
+                assert abs(angle - angle_at_stop) < math.radians(15.0)
+        assert math.radians(15.0) < angle_at_stop < math.radians(75.0)   # 本当に途中で止めたか
     finally:
         sim.close()
 

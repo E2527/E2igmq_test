@@ -1,8 +1,8 @@
 import math
 
 import pytest
-from swerve_drive.kinematics import (cosine_scale, integrate_pose, Module, SwerveKinematics,
-                                     wrap_angle)
+from swerve_drive.kinematics import (cosine_scale, integrate_pose, Module, ModuleCommand,
+                                     StopHold, SwerveKinematics, wrap_angle)
 
 # 0.5 m 四方の四隅にモジュール(左前・右前・左後・右後)
 MODULES = [Module('fl', 0.25, 0.25), Module('fr', 0.25, -0.25),
@@ -117,3 +117,30 @@ def test_any_number_of_modules(modules):
         assert len(cmds) == len(modules)
         result = kin.forward([c.angle for c in cmds], [c.wheel_speed for c in cmds])
         assert all(approx(a, b) for a, b in zip(result, twist))
+
+
+def _stop_angles(hold, measured, now):
+    """止まる指令に StopHold をかけて、送る向きの並びを返す."""
+    current = measured or [0.0] * 2
+    commands = [ModuleCommand(a, 0.0) for a in current]
+    return [c.angle for c in hold.apply(commands, measured, now)]
+
+
+def test_stop_hold_keeps_angle_then_follows():
+    hold = StopHold(2, hold_s=1.0)
+    assert _stop_angles(hold, [0.5, 1.0], 10.0) == pytest.approx([0.5, 1.0])
+    # まだ回っていても、目標は止まり始めたときの向きのまま
+    assert _stop_angles(hold, [0.7, 1.2], 10.5) == pytest.approx([0.5, 1.0])
+    # 落ち着いたら今の向きにもどす(手で回せる・「今の向きを 0 にする」で回り出さない)
+    assert _stop_angles(hold, [0.0, 0.1], 11.1) == pytest.approx([0.0, 0.1])
+
+
+def test_stop_hold_resets_when_driving_or_state_lost():
+    hold = StopHold(2, hold_s=1.0)
+    _stop_angles(hold, [0.5, 1.0], 10.0)
+    moving = [ModuleCommand(0.9, 3.0), ModuleCommand(0.9, -3.0)]
+    assert [c.angle for c in hold.apply(moving, [0.6, 1.1], 10.1)] == [0.9, 0.9]
+    assert _stop_angles(hold, [0.8, 1.3], 10.2) == pytest.approx([0.8, 1.3])
+    # 状態が届かない間は何も固定しない(起動した直後に 0 へ回り出さないように)
+    _stop_angles(hold, None, 10.3)
+    assert _stop_angles(hold, [1.4, 1.5], 10.4) == pytest.approx([1.4, 1.5])

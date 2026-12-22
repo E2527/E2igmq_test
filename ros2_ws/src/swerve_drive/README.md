@@ -8,7 +8,7 @@ STM32 から返ってくる実際の向きと速さから、ロボットがど�
 
 ```
  ゲームパッド ─ joy ─ teleop_twist_joy ─┐ cmd_vel_teleop
- キーボード(WASD)─ robot_console ───────┼──────────────▶ cmd_vel_mux ─▶ /cmd_vel ─▶ swerve_node ─▶ stm1〜4/command ─▶ stm_bridge ─▶ STM32 × 4
+ キーボード(WASD)─ robot_console ───────┼──────────────▶ cmd_vel_mux ─▶ /cmd_vel ─▶ swerve_node ─▶ stm1〜3/command ─▶ stm_bridge ─▶ STM32 × 3
  自動操縦(Nav2。robot_nav)─── cmd_vel_nav ──────────────▶   (手が優先)  (vx, vy, ω)    │       [向き, タイヤの速さ]   (CAN / USB シリアル)
                                                             │
                          /odom、TF(odom → base_link) ◀─────┴─── stm1〜4/state ◀───────────────────────────┘
@@ -277,7 +277,7 @@ swerve_node(本物)─ [向き, 速さ] ─▶ ファームウェアの計算(�
 > **STM32 には、スワーブ用のファームウェア(`make APP=swerve NODE_ID=1〜4`)を書き込みます**(`firmware/motor_node_f303k8/README.md` の「スワーブのモジュール」)。モーター 2 個の速度制御用(`APP` なし)を書き込んだ基板に対して `drive` / `swerve.launch.py` を起動しないでください。`[向き, タイヤの速さ]` の「向き」が、モーター 1 の目標速度として使われてしまいます。
 
 ```
-【PC】コンソール(WASD)/ ゲームパッド ── cmd_vel_teleop、停止 ──(Wi-Fi)──▶【Pi】drive(cmd_vel_mux + swerve_node + stm_bridge)─▶ STM32 × 4
+【PC】コンソール(WASD)/ ゲームパッド ── cmd_vel_teleop、停止 ──(Wi-Fi)──▶【Pi】drive(cmd_vel_mux + swerve_node + stm_bridge)─▶ STM32 × 3
 【PC】コンソール ◀───────── /odom、矢印、状態(/diagnostics)──(Wi-Fi)──── 【Pi】
 ```
 

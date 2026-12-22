@@ -123,6 +123,39 @@ class SwerveKinematics:
         return tuple(_solve3(ata, [bx, by, bw]))
 
 
+class StopHold:
+    """
+    止まり始めてから少しの間、モジュールの向きの目標を「止まり始めたときの向き」に固定する.
+
+    inverse() は、止まるときに「今の向き」を目標にする。向きを変えている途中で止めると、目標も
+    回った分だけ動き続け、STM32 はその動きを先回りする(APP_SWERVE_ANGLE_FF)ので、なかなか止まらない。
+    hold_s 秒たって落ち着いたら、また「今の向き」を目標にする。ずっと固定すると、手で前に向けることや、
+    「今の向きを 0(前)にする」(固定した古い向きへ回り出してしまう)ができなくなるため。
+    """
+
+    def __init__(self, count: int, hold_s: float = 1.0):
+        """モジュールの数と、向きを固定する時間 [s]."""
+        self.hold_s = hold_s
+        self.held = [None] * count      # モジュールごとの (止まり始めた時刻, そのときの向き)
+
+    def apply(self, commands, measured, now: float):
+        """
+        止まる指令(タイヤの速さ 0)の向きを、必要なら止まり始めたときの向きに書き換える.
+
+        measured は今の向きの並び。状態が届いていなければ None(そのときは何もしない)。
+        """
+        for i, command in enumerate(commands):
+            if command.wheel_speed != 0.0 or measured is None:
+                self.held[i] = None
+                continue
+            if self.held[i] is None:
+                self.held[i] = (now, measured[i])
+            since, angle = self.held[i]
+            if now - since < self.hold_s:
+                command.angle = wrap_angle(angle)
+        return commands
+
+
 def _solve3(a, b):
     """3 元の連立一次方程式をガウスの消去法で解く."""
     m = [row[:] + [rhs] for row, rhs in zip(a, b)]
