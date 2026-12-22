@@ -50,6 +50,7 @@ C_SOURCES = \
 	$(COMMON)/uart_node.c \
 	$(COMMON)/motor.c \
 	$(COMMON)/speed_pid.c \
+	$(COMMON)/encoder_guard.c \
 	$(COMMON)/swerve_module.c \
 	$(COMMON)/params.c \
 	$(COMMON)/control_params.c \

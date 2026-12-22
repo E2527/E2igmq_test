@@ -33,6 +33,7 @@ def build(firmware_dir: str = DEFAULT_FIRMWARE_DIR) -> ctypes.CDLL:
     common = os.path.join(firmware_dir, 'stm32_can')
     sources = [os.path.join(firmware_dir, 'sim', 'firmware_sim.c'),
                os.path.join(common, 'speed_pid.c'),
+               os.path.join(common, 'encoder_guard.c'),
                os.path.join(common, 'swerve_module.c'),
                os.path.join(common, 'params.c'),
                os.path.join(common, 'control_params.c'),
@@ -61,6 +62,7 @@ def build(firmware_dir: str = DEFAULT_FIRMWARE_DIR) -> ctypes.CDLL:
     lib.fw_swerve_create.argtypes = [f, f, f, f]
     lib.fw_swerve_create.restype = ctypes.c_void_p
     lib.fw_swerve_run.argtypes = [ctypes.c_void_p, f, f, ctypes.c_int, f, ctypes.POINTER(f)]
+    lib.fw_unplug_encoder.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
     lib.fw_destroy.argtypes = [ctypes.c_void_p]
     lib.fw_param.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int,
                              ctypes.POINTER(ctypes.c_uint8)]
@@ -94,6 +96,10 @@ class _Sim:
         使った値の数(0 以上)か、-1(保存していない)/ -2(app_config.h が変わった)を返す。
         """
         return self._lib.fw_store_open(self._handle, path.encode())
+
+    def unplug_encoder(self, index, unplugged=True):
+        """モーター index(0 / 1)のエンコーダの線を抜く。つなぎ直すなら unplugged=False."""
+        self._lib.fw_unplug_encoder(self._handle, index, int(unplugged))
 
     def close(self):
         """シミュレーションを片付ける(2 回呼んでもよい)."""

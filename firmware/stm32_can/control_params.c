@@ -105,6 +105,20 @@ static void set_angle(void *ctx, float v)
     swerve_set_angle(CTX(ctx)->module, v);
 }
 
+/* エンコーダの故障で止めたモーター。0 を書くと、故障を消してまた動けるようにする(線を直してから) */
+static float get_fault(void *ctx)
+{
+    return CTX(ctx)->guard != NULL ? (float)CTX(ctx)->guard->fault : 0.0f;
+}
+
+static void set_fault(void *ctx, float v)
+{
+    (void)v;                                    /* 範囲が 0〜0 なので、いつも 0 */
+    if (CTX(ctx)->guard != NULL) {
+        encoder_guard_clear(CTX(ctx)->guard);
+    }
+}
+
 /* 番号、下限、上限。上限は「まちがえて大きな数を送っても暴れない」くらいにしてある */
 #define MOTOR_ENTRIES                                                           \
     {PARAM_ID_FIRMWARE, 0.0f, 0.0f, get_firmware, NULL},                        \
@@ -112,6 +126,7 @@ static void set_angle(void *ctx, float v)
     {PARAM_ID_SPEED_KI, 0.0f, 50.0f, get_ki, set_ki},                           \
     {PARAM_ID_SPEED_KFF, 0.0f, 1.0f, get_kff, set_kff},                         \
     {PARAM_ID_MAX_DUTY, 0.0f, 1.0f, get_max_duty, set_max_duty},                \
+    {PARAM_ID_FAULT, 0.0f, 0.0f, get_fault, set_fault},                         \
     {PARAM_ID_STORE, 0.0f, 1.0f, get_store, set_store}
 
 static const param_entry_t k_motor_entries[] = {MOTOR_ENTRIES};

@@ -8,6 +8,7 @@
 
 #include "can_node.h"
 #include "control_params.h"
+#include "encoder_guard.h"
 #include "motor.h"
 #include "param_store.h"
 #include "params.h"
@@ -823,6 +824,110 @@ static void test_param_store_rejects_broken_data(void)
     CHECK(param_store_crc32((const uint8_t *)"123456789", 9) == 0xCBF43926u);   /* CRC-32 の決まりの値 */
 }
 
+/* ---------------- エンコーダの見張り ---------------- */
+
+/* motor.c と見張りを一緒に動かす。故障とみなしたら止める(アプリと同じ)。故障までの時間 [s] を返す(なければ -1) */
+static float run_guarded(motor_t *m, plant_t *pl, encoder_guard_t *g, float target, float seconds,
+                         int enc_wiring)
+{
+    const float dt = 0.001f;
+    float found = -1.0f;
+    for (int i = 0; i < (int)(seconds / dt); i++) {
+        if (enc_wiring != 0) {                      /* 0 なら線が抜けている(カウントが動かない) */
+            set_encoder(pl, enc_wiring);
+        }
+        motor_update(m, target, g->fault == 0u, dt);
+        encoder_guard_update(g, 0, m->duty, m->pid.max_duty, m->speed.speed, m->delta, dt);
+        plant_step(pl, applied_duty(m, 1), dt);
+        if (g->fault != 0u && found < 0.0f) {
+            found = (float)(i + 1) * dt;
+        }
+    }
+    return found;
+}
+
+static void test_encoder_guard_stops_motor(void)
+{
+    const int wirings[] = {0, -1};                                    /* 線が抜けた、数える向きが逆 */
+    for (size_t k = 0; k < 2; k++) {
+        for (int sign = -1; sign <= 1; sign += 2) {
+            motor_t m;
+            plant_t pl = {0};
+            encoder_guard_t g;
+            make_motor(&m, 1, 1);
+            motor_start(&m);
+            encoder_guard_init(&g, 0.5f);
+            float found = run_guarded(&m, &pl, &g, 5.0f * (float)sign, 3.0f, wirings[k]);
+            CHECK(found > 0.5f && found < 1.5f);
+            CHECK(g.fault == 1u && m.duty == 0.0f && fabsf(pl.speed) < 0.1f);
+        }
+    }
+
+    /* 走っている途中で抜けても止まる。直して消すと、また回る */
+    motor_t m;
+    plant_t pl = {0};
+    encoder_guard_t g;
+    make_motor(&m, 1, 1);
+    motor_start(&m);
+    encoder_guard_init(&g, 0.5f);
+    CHECK(run_guarded(&m, &pl, &g, 10.0f, 1.0f, 1) < 0.0f);
+    CHECK(run_guarded(&m, &pl, &g, 10.0f, 2.0f, 0) > 0.0f);
+    encoder_guard_clear(&g);
+    CHECK(run_guarded(&m, &pl, &g, 10.0f, 1.0f, 1) < 0.0f && fabsf(pl.speed - 10.0f) < 0.5f);
+}
+
+static void test_encoder_guard_ignores_normal_driving(void)
+{
+    motor_t m;
+    plant_t pl = {0};
+    encoder_guard_t g;
+    make_motor(&m, 1, 1);
+    motor_start(&m);
+    encoder_guard_init(&g, 0.5f);
+    const float targets[] = {25.0f, -25.0f, 25.0f, 0.0f, 0.5f, -0.5f, 28.0f, -3.0f};
+    for (size_t i = 0; i < sizeof(targets) / sizeof(targets[0]); i++) {  /* 急に逆向きにしても */
+        CHECK(run_guarded(&m, &pl, &g, targets[i], 0.7f, 1) < 0.0f);
+    }
+    pl.load = 200.0f;                                                 /* 負荷で最高速に届かなくても */
+    CHECK(run_guarded(&m, &pl, &g, 28.0f, 2.0f, 1) < 0.0f);
+
+    /* 1 カウントの行ったり来たり(片方の相だけ抜けた)は、回ったとは数えない */
+    for (int i = 0; i < 600; i++) {
+        encoder_guard_update(&g, 1, 0.95f, 0.95f, 0.0f, i % 2 ? 0.003f : -0.003f, 0.001f);
+    }
+    CHECK(g.fault == 2u);
+    encoder_guard_init(&g, 0.0f);                                     /* 0 なら見張らない */
+    for (int i = 0; i < 2000; i++) {
+        encoder_guard_update(&g, 0, 0.95f, 0.95f, 0.0f, 0.0f, 0.001f);
+    }
+    CHECK(g.fault == 0u);
+    encoder_guard_init(&g, 0.5f);                                     /* 上限を下げていても見つける */
+    for (int i = 0; i < 600; i++) {
+        encoder_guard_update(&g, 0, 0.3f, 0.3f, 0.0f, 0.0f, 0.001f);
+    }
+    CHECK(g.fault == 1u);
+}
+
+static void test_fault_param(void)
+{
+    speed_pid_t pid[2] = {{.max_duty = 0.95f}, {.max_duty = 0.95f}};
+    encoder_guard_t g;
+    encoder_guard_init(&g, 0.5f);
+    g.fault = 2u;
+    control_params_ctx_t ctx = {.pid = {&pid[0], &pid[1]}, .module = NULL, .guard = &g};
+    param_table_t table;
+    control_params_init(&table, &ctx);
+    uint8_t req[8], reply[8];
+    params_handle(&table, (const uint8_t[]){PARAM_ID_FAULT}, 1, reply);
+    CHECK(reply[1] == PARAM_OK && reply_value(reply) == 2.0f);
+    write_request(req, PARAM_ID_FAULT, 1.0f);                      /* 故障を起こすことはできない */
+    params_handle(&table, req, 8, reply);
+    CHECK(reply[1] == PARAM_OUT_OF_RANGE && g.fault == 2u);
+    write_request(req, PARAM_ID_FAULT, 0.0f);
+    params_handle(&table, req, 8, reply);
+    CHECK(reply[1] == PARAM_OK && g.fault == 0u && reply_value(reply) == 0.0f);
+}
+
 int main(void)
 {
     struct {
@@ -838,6 +943,9 @@ int main(void)
         {"motor_reversed_wiring", test_motor_reversed_wiring},
         {"motor_two_pwm", test_motor_two_pwm},
         {"motor_two_pwm_switch", test_motor_two_pwm_switch},
+        {"encoder_guard_stops_motor", test_encoder_guard_stops_motor},
+        {"encoder_guard_ignores_normal_driving", test_encoder_guard_ignores_normal_driving},
+        {"fault_param", test_fault_param},
         {"swerve_mix_and_measure", test_swerve_mix_and_measure},
         {"swerve_shortest_turn_and_cosine", test_swerve_shortest_turn_and_cosine},
         {"swerve_saturation_prefers_steering", test_swerve_saturation_prefers_steering},

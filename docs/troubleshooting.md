@@ -43,6 +43,7 @@
 | `/dev/ttyACM0` がない | WSL に USB を渡していない(上)。Linux なら USB を挿し直す |
 | Fedora で USB シリアルがすぐ切れる | ModemManager が横取りしている → `sudo systemctl disable --now ModemManager` |
 | 書き込めたか分からない | Nucleo の LED の意味を見る([firmware の README の「LED の意味」](../firmware/motor_node_f303k8/README.md#led-の意味)) |
+| LD3 が短く 2 回ずつ光って、モーターが動かない / `stm_bridge` が `回ったと測れないので、止めました` | エンコーダの線が抜けた、配線の向きが逆、モーターの電源が入っていない、引っかかっている、のどれか → 直してから、コンソールの「調整」タブの「止まった STM32 をもどす」([くわしく](../firmware/motor_node_f303k8/README.md#エンコーダの線が抜けたとき)) |
 | LD3(緑)が消えたまま | このリポジトリのプログラムが入っていない(このリポジトリのプログラムなら、必ず点滅する)→ 書き込み直す |
 | `stm_bridge` が `stm2 が … と … の両方にいます` | 同じ `NODE_ID` を 2 枚に書き込んでいる。どちらかを正しい番号で書き込み直す |
 | `stm_bridge` が `ST-LINK(Nucleo)の USB が 1 本も見つかりません` | `can_interface` が `serial:auto` のとき。USB がささっているか、Nucleo に電源が入っているか(LD1 が光るか)。Pi で `ls /dev/serial/by-id/` に `usb-STMicroelectronics_STM32_STLink_…` が出るか |

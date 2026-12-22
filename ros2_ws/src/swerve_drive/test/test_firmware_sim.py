@@ -2,6 +2,7 @@ import math
 import os
 
 import pytest
+from stm_bridge import protocol
 from swerve_drive import firmware_sim
 from swerve_drive import setup_files
 from swerve_drive.kinematics import Module, StopHold, SwerveKinematics
@@ -61,6 +62,39 @@ def test_stopping_while_steering_stays_put(lib):
                 # 勢いで少し(約 10°)行き過ぎてから戻るのは、ふつうの動き
                 assert abs(angle - angle_at_stop) < math.radians(15.0)
         assert math.radians(15.0) < angle_at_stop < math.radians(75.0)   # 本当に途中で止めたか
+    finally:
+        sim.close()
+
+
+@pytest.mark.parametrize('index', [0, 1])
+def test_unplugged_encoder_stops_module(lib, index):
+    # 走っている途中でエンコーダの線が抜けたら、2 個とも止まって、もどすまで止まったまま
+    sim = firmware_sim.SwerveSim(lib)
+    try:
+        sim.run(0.0, 10.0, True, 1.0)
+        sim.unplug_encoder(index)
+        out = sim.run(0.0, 10.0, True, 3.0)
+        assert protocol.fault_of(out[:2]) == index + 1
+        assert abs(out[3]) < 0.1                         # 本当のタイヤの速さ
+        sim.unplug_encoder(index, False)
+        assert protocol.fault_of(sim.run(0.0, 10.0, True, 1.0)[:2]) == index + 1
+        # スワーブは、向きを合わせ直してからもどす
+        sim.param(protocol.pack_param_request(protocol.PARAM_IDS['angle'], 0.0))
+        sim.param(protocol.pack_param_request(protocol.PARAM_IDS['fault'], 0.0))
+        out = sim.run(0.0, 10.0, True, 2.0)
+        assert abs(out[1] - 10.0) < 0.5 and abs(out[3] - 10.0) < 0.5
+    finally:
+        sim.close()
+
+
+@pytest.mark.parametrize('time_constant', [0.05, 1.0])      # 軽いロボット、とても重いロボット
+def test_encoder_guard_ignores_hard_driving(lib, time_constant):
+    # 向きと速さを急に変え続けても、まちがって止まらない
+    sim = firmware_sim.SwerveSim(lib, 0.0, time_constant)
+    try:
+        for k in range(40):
+            out = sim.run(math.pi * (k % 5) / 2.5 - math.pi, 34.0 if k % 2 else -34.0, True, 1.5)
+            assert protocol.fault_of(out[:2]) == 0
     finally:
         sim.close()
 

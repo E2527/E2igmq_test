@@ -19,6 +19,8 @@
  * 「STM32 に保存」でフラッシュに保存すると、次の起動からもその値を使う(止まっているときだけ保存できる)。
  *
  * 指令が APP_COMMAND_TIMEOUT_MS 以上届かなければ、2 個とも止める(力を抜く)。
+ * エンコーダの線が抜けた(強く回そうとしても、回ったと測れない)ときも、2 個とも止めたままにする
+ * (encoder_guard.h)。直したら、「調整」タブの「止まった STM32 をもどす」か、リセットでもどす。
  * 状態 LED(LD3)の意味はモーター制御のときと同じ(ゆっくり = 指令あり、速い = 指令なし)。
  */
 #include "app.h"
@@ -35,6 +37,7 @@
 
 static motor_t s_motors[2];
 static swerve_module_t s_module;
+static encoder_guard_t s_guard;     /* エンコーダの線が抜けたら止める */
 static control_params_ctx_t s_params_ctx;
 static param_table_t s_params;      /* ゲインと向きを通信で読み書きする(ロボットコンソールの「調整」タブ) */
 static uint32_t s_last_tick;
@@ -43,6 +46,7 @@ static uint32_t s_last_tick;
 void app_init(void)
 {
     app_motors_init(s_motors);
+    encoder_guard_init(&s_guard, APP_ENCODER_LOST_MS / 1000.0f);
     const swerve_config_t cfg = {
         .steer_ratio = APP_SWERVE_STEER_RATIO,
         .wheel_ratio = APP_SWERVE_WHEEL_RATIO,
@@ -59,6 +63,7 @@ void app_init(void)
     }
     s_params_ctx = (control_params_ctx_t){.pid = {&s_motors[0].pid, &s_motors[1].pid},
                                           .module = &s_module,
+                                          .guard = &s_guard,
                                           .storage = app_param_storage(s_motors)};
     control_params_init(&s_params, &s_params_ctx);
     control_params_load(&s_params_ctx);    /* 「調整」タブで保存したゲインがあれば使う */
@@ -115,6 +120,9 @@ void app_loop(void)
             target_wheel = command[1];
         }
 #endif
+        if (s_guard.fault != 0u) {
+            running = false;
+        }
         float motor1 = 0.0f, motor2 = 0.0f;
         if (running) {
             swerve_mix(&s_module, target_angle, target_wheel,
@@ -127,10 +135,15 @@ void app_loop(void)
         motor_control(&s_motors[0], motor1, running, dt);
         motor_control(&s_motors[1], motor2, running, dt);
 
+        app_guard_update(&s_guard, s_motors, dt);
         s_params_ctx.idle = app_motors_idle(speed1, speed2);
         const float state[2] = {s_module.angle, swerve_wheel_speed(&s_module, speed1, speed2)};
-        link_set_state(state, 2);
-        app_status_led(now, running);
+        app_send_state(&s_guard, state);
+        if (s_guard.fault != 0u) {
+            app_fault_led(now);
+        } else {
+            app_status_led(now, running);
+        }
     }
     link_update();
 }

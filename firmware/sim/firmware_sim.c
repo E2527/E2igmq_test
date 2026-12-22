@@ -4,6 +4,7 @@
  * ファームウェアと同じ部品と設定をそのまま使う:
  *   ../stm32_can/speed_pid.c     … エンコーダから速度を求める計算と、速度の PID
  *   ../stm32_can/swerve_module.c … スワーブの向きの制御と差動ミキシング
+ *   ../stm32_can/encoder_guard.c … エンコーダの線が抜けたら止める見張り
  *   ../stm32_can/params.c / control_params.c … ゲインを通信で読み書きする(ロボットコンソールの「調整」タブ)
  *   ../stm32_can/param_store.c … ゲインの保存(フラッシュの代わりにファイル。fw_store_open)
  *   ../motor_node_f303k8/Core/Inc/app_config.h … ゲイン・ギア比・エンコーダのカウント数
@@ -25,6 +26,7 @@
 
 #include "app_config.h"
 #include "control_params.h"
+#include "encoder_guard.h"
 #include "params.h"
 #include "speed_pid.h"
 #include "swerve_module.h"
@@ -35,6 +37,7 @@ typedef struct {
     double angle;       /* モーター(差動ギアに入る軸)が回った角度 [rad]。長く回すので double */
     float speed;        /* 本当の速さ [rad/s] */
     long counts;        /* エンコーダのカウント */
+    int unplugged;      /* 1 ならエンコーダの線が抜けている(カウントが動かない) */
 } plant_t;
 
 typedef struct {
@@ -48,6 +51,7 @@ typedef struct {
     speed_pid_t pid[2];
     float measured[2];      /* ファームウェアが測った速さ [rad/s] */
     float delta[2];         /* ファームウェアが測った、回った角度 [rad] */
+    encoder_guard_t guard;
     /* スワーブ */
     swerve_module_t module;
     float mech_steer_ratio; /* 本当の機構のギア比 */
@@ -110,9 +114,11 @@ static fw_sim_t *create(float no_load_speed, float time_constant)
         s->pid[i] = (speed_pid_t){.kp = APP_KP, .ki = APP_KI, .kff = APP_KFF, .max_duty = APP_MAX_DUTY};
         speed_pid_reset(&s->pid[i]);
     }
+    encoder_guard_init(&s->guard, APP_ENCODER_LOST_MS / 1000.0f);
     memset(s->store, 0xFF, sizeof(s->store));
     s->storage = (param_storage_t){store_read, store_write, store_erase, s};
     s->params_ctx = (control_params_ctx_t){.pid = {&s->pid[0], &s->pid[1]}, .module = NULL,
+                                           .guard = &s->guard,
                                            .storage = &s->storage, .idle = true};   /* 止まっている */
     control_params_init(&s->params, &s->params_ctx);
     return s;
@@ -125,6 +131,9 @@ static void measure(fw_sim_t *s)
         long counts = (long)floor(s->plant[i].angle / s->rad_per_count);
         int32_t delta = (int32_t)(counts - s->plant[i].counts);
         s->plant[i].counts = counts;
+        if (s->plant[i].unplugged) {
+            delta = 0;
+        }
         s->delta[i] = (float)delta * s->rad_per_count;
         s->measured[i] = enc_speed_update(&s->enc[i], delta, SIM_DT);
     }
@@ -141,6 +150,8 @@ static void control(fw_sim_t *s, const float target[2], int running)
             speed_pid_reset(&s->pid[i]);
         }
         duty = duty > 1.0f ? 1.0f : (duty < -1.0f ? -1.0f : duty);
+        encoder_guard_update(&s->guard, i, duty, s->pid[i].max_duty, s->measured[i],
+                             s->delta[i], SIM_DT);
         plant_t *p = &s->plant[i];
         p->speed += (s->no_load_speed * duty - p->speed) / s->time_constant * SIM_DT;
         p->angle += (double)p->speed * SIM_DT;
@@ -151,6 +162,21 @@ static int steps_of(float duration)
 {
     int n = (int)lroundf(duration / SIM_DT);
     return n > 0 ? n : 0;
+}
+
+/* モーター index(0 / 1)のエンコーダの線を抜く(1)・つなぐ(0) */
+void fw_unplug_encoder(void *sim, int index, int unplugged)
+{
+    ((fw_sim_t *)sim)->plant[index == 1].unplugged = unplugged;
+}
+
+/* ファームウェアの app_send_state() と同じ: 故障で止めているときは [NaN, 故障したモーター] を返す */
+static void fault_state(const fw_sim_t *s, float out[2])
+{
+    if (s->guard.fault != 0u) {
+        out[0] = NAN;
+        out[1] = (float)s->guard.fault;
+    }
 }
 
 void fw_destroy(void *sim)
@@ -199,12 +225,13 @@ void fw_board_run(void *sim, float target1, float target2, int running, float du
     const float target[2] = {target1, target2};
     for (int n = steps_of(duration); n > 0; n--) {
         measure(s);
-        control(s, target, running);
+        control(s, target, running && s->guard.fault == 0u);
     }
     s->params_ctx.idle = fabsf(s->measured[0]) < APP_STORE_IDLE_SPEED
                          && fabsf(s->measured[1]) < APP_STORE_IDLE_SPEED;
     out[0] = s->measured[0];
     out[1] = s->measured[1];
+    fault_state(s, out);
 }
 
 /* ---- スワーブのモジュール 1 個(APP=swerve) ---- */
@@ -250,19 +277,21 @@ void fw_swerve_run(void *sim, float target_angle, float target_wheel, int runnin
         measure(s);
         swerve_update_angle(&s->module, s->delta[0], s->delta[1]);
         float target[2] = {0.0f, 0.0f};
-        if (running) {
+        int moving = running && s->guard.fault == 0u;
+        if (moving) {
             swerve_mix(&s->module, target_angle, target_wheel,
                        swerve_steer_rate(&s->module, s->measured[0], s->measured[1]), SIM_DT,
                        &target[0], &target[1]);
         } else {
             swerve_reset_target(&s->module);
         }
-        control(s, target, running);
+        control(s, target, moving);
     }
     s->params_ctx.idle = fabsf(s->measured[0]) < APP_STORE_IDLE_SPEED
                          && fabsf(s->measured[1]) < APP_STORE_IDLE_SPEED;
     out[0] = s->module.angle;
     out[1] = swerve_wheel_speed(&s->module, s->measured[0], s->measured[1]);
+    fault_state(s, out);
     double sum = s->plant[0].angle + s->plant[1].angle;
     out[2] = swerve_wrap((float)fmod(s->mech_steer_ratio * sum * 0.5, 6.283185307179586));
     out[3] = s->mech_wheel_ratio * (s->plant[0].speed - s->plant[1].speed) * 0.5f;

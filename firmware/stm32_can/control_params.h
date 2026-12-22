@@ -13,6 +13,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "encoder_guard.h"
 #include "param_store.h"
 #include "params.h"
 #include "speed_pid.h"
@@ -24,6 +25,7 @@
 typedef struct {
     speed_pid_t *pid[2];        /* 2 個のモーターの PID(同じ値にそろえる) */
     swerve_module_t *module;    /* スワーブのモジュール(なければ NULL) */
+    encoder_guard_t *guard;     /* エンコーダの見張り(なければ NULL) */
     const param_storage_t *storage;     /* ゲインを保存する場所(なければ NULL。保存できない) */
     volatile bool idle;                 /* モーターが止まっているか(アプリが毎回入れる) */
 
