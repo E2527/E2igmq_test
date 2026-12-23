@@ -1,82 +1,111 @@
 # CLAUDE.md
 
-ロボコンチームのロボット(足回り・自動操縦・STM32)のリポジトリです。Claude Code はこのファイルを最初に読みます。
-くわしいことは [README.md](README.md) と `docs/` にあります。ここには、作業するときの決まりだけを書きます。
+ロボコンチームのロボット(足回り・自動操縦・STM32)のリポジトリです。Claude Code が最初に読むファイルなので、
+**コードや docs を見ても分からないこと**と、**まちがえると困ること**だけを書きます。くわしい説明は [README.md](README.md) と `docs/` にあります。
+
+## いちばん大事なこと
+
+1. **ロボットや STM32 が動くコマンドの前には、必ず人に確認する。** 人がロボットのそばにいるため(タイヤを浮かせる、まわりを空ける)。
+2. **エンコーダをつなぐまで、モーターを回さない・回すことをすすめない(`TEST_MODE=1` も)。** 速さを測れないと、STM32 は出力を上限近くまで上げる。
+   見張り(`encoder_guard.c`)が止めるまでの 0.5〜2 秒は回り続ける。
+3. **`main` に直接 push しない。force-push や、履歴を書き換える操作(rebase、amend したものの push)はしない。**
+4. **パスワード、トークン、IP アドレス、MAC アドレス、Pi のユーザー名を、コミットやドキュメントに書かない。**
 
 ## 答え方
 
-- **日本語で、初心者にもわかるように**答える。専門用語は、最初に短い説明を付ける。
-- コマンドを頼まれたら、何をするコマンドかを一言そえる。
+- **日本語で、初心者にもわかるように**答える。専門用語には短い説明を付け、コマンドには何をするものかを一言そえる。
+- 結論から書く。**確かめたことと、まだ確かめていないことを分ける**(とくに、シミュレーションで動いたことと、実機で動いたこと)。
+- 人に渡すコマンドは、PC の **zsh** にそのまま貼れる形にする。行の途中に `#` のコメントや `<名前>` を書かない
+  (zsh ではコメントにならず、`<` はリダイレクトになる)。PC と Pi のどちらで打つかも書く。
 
-## このリポジトリ
+## 進め方
+
+頼まれたことは、調べる → 直す → テストで確かめる、まで続けてやる。途中で決められることは自分で決めて、あとで伝える。
+
+| 聞かずにやってよい | 先に人に確認する | 頼まれたときだけ |
+|---|---|---|
+| 読む、調べる、ブランチでの編集、テスト、ビルド、シミュレーション、コミット | 実機が動くこと、STM32 への書き込み、`sudo`、ファイルやコンテナを消すこと | push、PR、マージ |
+
+- バグは、直す前に再現させる。直したら、同じバグに気づけるテストを足す。
+- 頼まれていない問題を見つけたら、勝手に広げずに報告する。
+- 機能を足したら、関係する README / docs も一緒に直す。困ったことと直し方は [docs/troubleshooting.md](docs/troubleshooting.md) に足す。
+
+## 今の状態
+
+**続きから作業するときは、最初に [docs/todo.md](docs/todo.md) を読む。** 進み具合と、まだ決まっていないことはそこにある。
+終わったら `[x]` にして、決まったことを追記する。
+
+- 足回りは **3 輪スワーブ**。STM32 1 枚でモジュール 1 個(モーター 2 個)を動かす。
+
+  | `NODE_ID` | モジュール(`swerve.yaml` の名前) |
+  |---|---|
+  | 1 | 前(`front`) |
+  | 2 | 左後(`rear_left`) |
+  | 3 | 右後(`rear_right`) |
+
+- STM32 とは **USB シリアル**でつなぐ(CAN は使わない)。`can_interface: serial:auto` が、どの USB に何番がいるかを自分で覚える([docs/stm_bridge.md](docs/stm_bridge.md#usb-シリアルで何枚もつなぐ))。
+- モータードライバーは**チームの自作**(前進 PWM + 後進 PWM、3.3 V、1 枚でモーター 1 個)。
+- エンコーダは**まだ決まっていない**。`APP_COUNTS_PER_REV` は仮の値。
+- 実機で確かめたのは、PC ⇄ Pi と、Pi ⇄ STM32 1 枚の通信まで。モーターはまだ回していない。
+
+## 場所
 
 | 場所 | 中身 |
 |---|---|
-| `ros2_ws/src/` | ROS 2(Jazzy)のパッケージ(Python)。足回りは `swerve_drive`(今は 3 輪スワーブ)、ほかに `omni_drive`、`stm_bridge`、`field_map`、`robot_nav`、`robot_gazebo` |
-| `firmware/` | STM32(Nucleo-F303K8)のプログラム(C)。設定は `motor_node_f303k8/Core/Inc/app_config.h` |
-| `docs/` | セットアップ、Raspberry Pi、困ったとき、開発の進め方など |
+| `ros2_ws/src/` | ROS 2(Jazzy)のパッケージ(Python)。`swerve_drive`(足回りとコンソール)、`omni_drive`、`stm_bridge`、`field_map`、`robot_nav`、`robot_gazebo` |
+| `firmware/` | STM32(Nucleo-F303K8)のプログラム(C)。共通の部品は `stm32_can/`、本体と設定(`Core/Inc/app_config.h`)は `motor_node_f303k8/`、PC 用のシミュレーションは `sim/` |
 | `compose.yaml` / `docker/` | Docker の設定。PC 用は `dev`、Pi 用は `drive`(Pi の上で開発するときは `pi-dev`) |
 
-足回りの寸法とギア比は `ros2_ws/src/swerve_drive/config/swerve.yaml` と `app_config.h` にある。変えるときは、設定画面(`drive_setup`)と同じ形を保つ(コメントや並びを壊さない)。
+2 か所を一緒に直すもの:
+
+- **寸法とギア比**:`swerve.yaml` と `app_config.h`。設定画面(`drive_setup`)が読み書きするので、コメントや並びを壊さない。
+- **通信の番号と形**:`firmware/stm32_can/params.h` と `stm_bridge/protocol.py`。
+- **ファームウェアの制御**:`motor_node_f303k8` のアプリと `firmware/sim/firmware_sim.c`(同じ順番で計算する)。
 
 ## 環境
 
-- PC は Fedora(ThinkPad T480)、シェルは **zsh**。リポジトリは `~/e2igmq_test`。
-  - zsh は、行の途中の `#` をコメントにしない。人に渡すコマンドには、行の途中に `#` のコメントを書かない。
-    `<名前>` のような書き方も、zsh ではリダイレクトになるので、実際の値を入れて渡すか、別の行で説明する。
-- Raspberry Pi は 4B(8GB)、Raspberry Pi OS Lite 64bit(Debian 13 trixie)。PC と LAN ケーブルでつなぐ(`./pi.sh`)。
-  Pi のユーザー名は `.env` の `PI_USER` にある(ここには書かない)。
-- ROS 2 は Docker のコンテナの中で動く。ホストからは `ros <コマンド>`(`./dev.sh` の短い名前)で、コンテナの中で実行する。
-  コンテナの中(`root@...#`)では `ros` を付けない。コンテナの中のリポジトリは `/root/ros2_ws`、`/root/firmware`。
-- Pi のコンテナで `docker compose exec` するときは、`/entrypoint.sh ros2 ...` のように前に付ける(ROS の設定を読ませるため)。
-- Raspberry Pi は、GitHub が作ったイメージを `./docker/pi/pull-image.sh` で取ってくる([docs/raspberry_pi.md](docs/raspberry_pi.md))。
-- STM32 とは **USB シリアル**でつなぐ(CAN は使わない。2026-12-18 決定)。`bridge.yaml` の `can_interface: serial:auto` が、ST-LINK の USB を全部使い、どの USB に何番がいるかを自分で覚える([docs/stm_bridge.md](docs/stm_bridge.md#usb-シリアルで何枚もつなぐ))。
+- **PC**:Fedora(ThinkPad T480)、zsh、リポジトリは `~/e2igmq_test`。
+- **Pi**:4B(8GB)、Raspberry Pi OS Lite 64bit(Debian 13)。PC と LAN ケーブルでつなぐ。ユーザー名は `.env` の `PI_USER`。
+- **ROS 2 は Docker のコンテナの中で動く。** PC では `ros <コマンド>`(`./dev.sh` の短い名前)で、コンテナの中で実行する。
+  コンテナの中(`root@...#`)では `ros` を付けない。中のリポジトリは `/root/ros2_ws` と `/root/firmware`。
+- Pi で `docker compose exec` するときは、`/entrypoint.sh ros2 ...` のように前に付ける(ROS の設定を読ませるため)。
+- **クラウドの Claude Code** には、ROS 2 も実機もない。ROS を使わないテストだけを動かし、残りは PR の CI で確かめる。
+  GitHub は `gh api`(REST)を使う(`gh pr` などは使えない)。
 
-## よく使うコマンド
+## コマンド
+
+PC で打つもの(Pi で打つものには「Pi」と書いた):
 
 | やりたいこと | コマンド |
 |---|---|
 | シミュレーション | `./sim.sh`(`omni` / `fw` / `nav` / `check` / `rviz` / `joy` を付けられる) |
 | 実機を操縦する | `./console.sh` |
-| LAN ケーブルでつないだ Pi に入る | `./pi.sh`(共有・中継の許可・Pi を探す・ssh をまとめてやる) |
-| PC と Pi の通信を調べる | `./robo check`(読むだけ。だめなところと直し方を出す。Wi-Fi のときは `.env` に `PI_HOST`) |
-| テストを全部(CI の amd64 と同じ) | `docker compose run --rm build` |
-| STM32 のテスト(CI の firmware と同じ) | `ros make -C /root/firmware/stm32_can/test` |
-| STM32 をビルドする | `ros make -C /root/firmware/motor_node_f303k8 APP=swerve -j4` |
-| STM32 に書き込む(CAN でつなぐとき) | `ros make -C /root/firmware/motor_node_f303k8 APP=swerve NODE_ID=1 flash` |
-| STM32 に書き込む(USB シリアルでつなぐとき) | `ros make -C /root/firmware/motor_node_f303k8 APP=swerve LINK=uart NODE_ID=1 flash`。**`LINK=uart` がないと USB に何も送らない**(Pi の `stm_bridge` で `stm1: 0`)。`flash` が `error writing to flash` で失敗したら、`build/node1-uart-swerve/motor_node.bin` を Nucleo のドライブ(`NODE_F303K8`)にコピーして書き込む([firmware の README](firmware/motor_node_f303k8/README.md#書き込み)) |
-| デバッグ用のログ | `ros2_ws/logs/`(見方は [ros2_ws/logs/README.md](ros2_ws/logs/README.md)) |
-| 走りの記録を見直す | `./replay.sh latest`(記録はコンソールの「⏺ 記録」。[ros2_ws/bags/README.md](ros2_ws/bags/README.md)) |
+| Pi に入る | `./pi.sh` |
+| PC と Pi の通信を調べる(読むだけ) | `./robo check` |
+| 全部のテスト | `docker compose run --rm build` |
+| STM32 の部品のテスト | `ros make -C /root/firmware/stm32_can/test`(クラウドでは `make -C firmware/stm32_can/test`) |
+| STM32 のビルド | `ros make -C /root/firmware/motor_node_f303k8 APP=swerve LINK=uart NODE_ID=1 -j4` |
+| Pi のイメージを新しくする(Pi) | `git pull` のあと `./docker/pi/pull-image.sh`(`main` の「Pi image」が終わってから) |
+| ログ、走りの記録 | [ros2_ws/logs/](ros2_ws/logs/README.md)、`./replay.sh latest`([ros2_ws/bags/](ros2_ws/bags/README.md)) |
 
-## 決まり
+**STM32 に書き込む**:ビルドしてできた `firmware/motor_node_f303k8/build/node1-uart-swerve/motor_node.bin` を、Nucleo のドライブ(`NODE_F303K8`)にコピーする
+(`make flash` は今の PC では失敗する。[firmware の README](firmware/motor_node_f303k8/README.md#書き込み))。
 
-### git
+- **`LINK=uart` を忘れない。** ないと CAN 用になり、USB に何も送らない(`stm_bridge` で `stm1: 0`)。
+- 書き込むと STM32 が起動し直し、**そのときの向きが「前」になる**。先にモーターの電源を切って、モジュールを手で前に向けておく。
+- `firmware/` を変えたら STM32 に書き込み直す。`ros2_ws/src` を変えたら Pi のイメージを新しくする。
 
-- **`main` に直接 push しない**。新しいブランチ(`名前/やること` など)で作業して、PR にする。
-- **force-push や、履歴を書き換える操作(rebase、amend したものの push)はしない**。
-- push と PR は、頼まれたときだけ。コミットの前にテストを通す。
-- パスワードやトークン、PC や Pi の IP アドレス・MAC アドレスを、コミットやドキュメントに書かない。
+## コードの決まり
 
-### コード
+- コメントと docstring は**やさしい日本語**で、「なぜ」を書く。まわりのコードの書き方に合わせる([docs/development.md](docs/development.md#コードに説明を書く))。
+- Python は CI で flake8 と pep257 が動く。文字列はシングルクォート、1 行 99 文字まで。
+  docstring は `"""…."""`(1 行目は `.` で終わる)。英語の小文字の言葉や `LiDAR` のような言葉で始めない(D403)。日本語から始めると安全。
+- 計算は ROS や HAL に依存しないファイルに分けて、PC だけでテストできるようにする(`kinematics.py`、`encoder_guard.c` など)。
 
-- コメントと docstring は**やさしい日本語**で、「なぜ」を書く。今のコードの書き方をまねる([docs/development.md](docs/development.md#コードに説明を書く))。
-- Python は flake8 と pep257 が CI で動く。文字列はシングルクォート、docstring は `"""…."""`(1 行目は `.` で終わる)、1 行 99 文字まで。
-  docstring を英語の小文字の言葉や `LiDAR` のような言葉で始めない(D403)。日本語から始めると安全。
-- 機能を足したら、テストと、関係する README / docs も一緒に直す。
+## PR の流れ
 
-### 実機
-
-- **ロボットや STM32 が動くコマンドの前には、必ず人に確認する**(ロボットを持ち上げるなど、安全を確かめてから)。
-- スワーブのモジュールは、電源を入れたときの向きを「前」とする。STM32 を起動する前に、モジュールを手で前に向けておく。
-- `app_config.h` を変えたら、STM32 に書き込み直す。`ros2_ws/src` を変えたら、Pi のイメージも新しくする。
-- `sudo` や、ファイル・コンテナを消すコマンドは、実行する前に人に確認する。
-
-## 続きから作業するとき(引き継ぎ)
-
-- **今どこまで進んだか、次に何をやるかは [docs/todo.md](docs/todo.md) を最初に読む**。終わったことは `[x]` にして、決まったことを追記する。
-- 実機で確かめたのは、PC ⇄ Pi(ssh、ノードが見える、設定の保存)と、Pi ⇄ STM32 1 枚(USB シリアルで約 100 回/秒)まで。モーターはまだ回していない(エンコーダも未定)。
-- 困ったことと直し方は、[docs/troubleshooting.md](docs/troubleshooting.md) に足していく(LAN 共有、ファイアウォール、`LINK=uart`、LD3 の意味など)。
-- PR の流れ:人が「PR お願い」と言ったら PR を作る。「CI が通ったらマージ」と言われたら、CI(全体で約 7 分)を待ってマージする。
-  `simcheck` が `main` でも同じように落ちるときは、PR に 1 回だけ説明を書いて、再実行は 1 回まで。
-- クラウドの Claude Code では `gh pr` などは使えない(GraphQL が止められている)。`gh api` の REST を使う
-  (マージは `gh api -X PUT repos/E2527/E2igmq_test/pulls/番号/merge -f merge_method=merge`)。
+1. ブランチ(`名前/やること` など)で作業し、テストを通してからコミットする。
+2. 「PR お願い」と言われたら、push して PR を作る。確かめたことと、まだ確かめていないことを書く。
+3. 「CI が通ったらマージ」と言われたら、CI(約 7 分)が全部通ってからマージして、知らせる。
+   `gh api -X PUT repos/E2527/E2igmq_test/pulls/番号/merge -f merge_method=merge`
+4. CI が落ちたら、原因を調べて直す。`simcheck` が `main` でも同じように落ちるときだけ、PR に 1 回説明を書いて、再実行は 1 回まで。
