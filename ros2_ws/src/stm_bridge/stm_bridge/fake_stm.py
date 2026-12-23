@@ -22,7 +22,7 @@ from stm_bridge import can_bus, protocol
 # ゲインの初期値(firmware/motor_node_f303k8/Core/Inc/app_config.h と同じ)と範囲(control_params.c と同じ)
 FAKE_PARAMS = {0: (1.0, None), 1: (0.02, (0.0, 5.0)), 2: (0.5, (0.0, 50.0)),
                3: (1.0 / 30.0, (0.0, 1.0)), 4: (0.95, (0.0, 1.0)),
-               21: (0.0, (0.0, 0.0))}
+               5: (1.0, (0.0, 1.0)), 21: (0.0, (0.0, 0.0))}
 
 
 def answer_param(params, data):

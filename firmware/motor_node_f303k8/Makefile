@@ -17,6 +17,8 @@ TEST_MODE ?= 0
 LINK ?= can
 # 書かなければ app_config.h の APP_DRIVER_TWO_PWM のまま(いつも -D で渡すと、書き換えても効かない)
 DRIVER ?=
+# エンコーダを使う(1)・使わない(0)。書かなければ app_config.h の APP_USE_ENCODER のまま
+ENCODER ?=
 APP ?= motor
 TARGET = motor_node
 
@@ -29,7 +31,12 @@ ifeq ($(filter pwm2 dir,$(DRIVER)),)
 $(error DRIVER は pwm2 か dir にしてください(今は「$(DRIVER)」))
 endif
 endif
-BUILD_DIR = build/node$(NODE_ID)$(if $(filter uart,$(LINK)),-uart)$(if $(filter-out motor,$(APP)),-$(APP))$(if $(filter 1,$(TEST_MODE)),-test)$(if $(DRIVER),-$(DRIVER))
+ifneq ($(ENCODER),)
+ifeq ($(filter 0 1,$(ENCODER)),)
+$(error ENCODER は 1(使う)か 0(使わない)にしてください(今は「$(ENCODER)」))
+endif
+endif
+BUILD_DIR = build/node$(NODE_ID)$(if $(filter uart,$(LINK)),-uart)$(if $(filter-out motor,$(APP)),-$(APP))$(if $(filter 1,$(TEST_MODE)),-test)$(if $(DRIVER),-$(DRIVER))$(if $(ENCODER),$(if $(filter 0,$(ENCODER)),-noenc,-enc))
 
 # アプリ本体: motor → app.c、led → app_led.c、swerve → app_swerve.c
 APP_SOURCE = $(if $(filter motor,$(APP)),Core/Src/app.c,Core/Src/app_$(APP).c)
@@ -71,7 +78,8 @@ SZ = $(PREFIX)size
 MCU = -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard
 C_DEFS = -DUSE_HAL_DRIVER -DSTM32F303x8 -DAPP_NODE_ID=$(NODE_ID) -DAPP_TEST_MODE=$(TEST_MODE) \
 	-DAPP_LINK_UART=$(if $(filter uart,$(LINK)),1,0) \
-	$(if $(DRIVER),-DAPP_DRIVER_TWO_PWM=$(if $(filter dir,$(DRIVER)),0,1))
+	$(if $(DRIVER),-DAPP_DRIVER_TWO_PWM=$(if $(filter dir,$(DRIVER)),0,1)) \
+	$(if $(ENCODER),-DAPP_USE_ENCODER=$(ENCODER))
 C_INCLUDES = -ICore/Inc -I$(COMMON) -I$(HAL)/Inc -I$(DEVICE)/Include -I$(LIB)/cmsis-core/Include
 
 CFLAGS = $(MCU) $(C_DEFS) $(C_INCLUDES) -std=gnu11 -O2 -g3 -Wall -Wextra \

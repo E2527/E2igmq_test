@@ -30,6 +30,7 @@
 #define PARAM_ID_SPEED_KI 2
 #define PARAM_ID_SPEED_KFF 3
 #define PARAM_ID_MAX_DUTY 4
+#define PARAM_ID_USE_ENCODER 5      /* 1 = エンコーダで速さを測る、0 = 使わない(見込みで回す。止まっているときだけ変えられる) */
 #define PARAM_ID_ANGLE_KP 10        /* スワーブの向きの制御 */
 #define PARAM_ID_ANGLE_KD 11
 #define PARAM_ID_ANGLE_FF 12

@@ -40,7 +40,9 @@ void app_init(void)
         Error_Handler();
     }
     s_params_ctx = (control_params_ctx_t){.pid = {&s_motors[0].pid, &s_motors[1].pid}, .module = NULL,
+                                          .open_loop = {&s_motors[0].open_loop, &s_motors[1].open_loop},
                                           .guard = &s_guard,
+                                          .idle = true,     /* 起動したときは止まっている */
                                           .storage = app_param_storage(s_motors)};
     control_params_init(&s_params, &s_params_ctx);
     control_params_load(&s_params_ctx);    /* 「調整」タブで保存したゲインがあれば使う */
