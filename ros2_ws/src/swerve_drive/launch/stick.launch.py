@@ -1,5 +1,5 @@
 """
-左スティックを倒した方向に動かすだけの、小さい足回りを起動する(stick_drive).
+左スティック 1 本で動かすだけの、小さい足回りを起動する(stick_drive).
 
     ros2 launch swerve_drive stick.launch.py sim:=true     # 実機なしで試す(STM32 のふりをする)
     ros2 launch swerve_drive stick.launch.py               # ゲームパッドも STM32 も、この機械につなぐ
@@ -27,13 +27,16 @@ import yaml
 
 
 def _nodes(context):
-    """引数に合わせて、起動するノードを決める(ID は swerve.yaml の device_ids)."""
+    """引数に合わせて、起動するノードを決める(ID と位置は swerve.yaml の値)."""
     def on(name):
         return IfCondition(LaunchConfiguration(name)).evaluate(context)
 
     share = get_package_share_directory('swerve_drive')
     with open(os.path.join(share, 'config', 'swerve.yaml'), encoding='utf-8') as f:
-        ids = {'device_ids': yaml.safe_load(f)['swerve_drive']['ros__parameters']['device_ids']}
+        params = yaml.safe_load(f)['swerve_drive']['ros__parameters']
+    ids = {'device_ids': params['device_ids']}
+    # タイヤの速さの上限は渡さない(ENCODER=0 に合わせた、小さい値を stick_drive が持っている)
+    shape = {name: params[name] for name in ('module_x', 'module_y', 'wheel_radius')}
     nodes = []
     if on('joy'):
         nodes.append(Node(package='joy', executable='joy_node', name='joy_node', output='screen',
@@ -41,7 +44,7 @@ def _nodes(context):
     if not on('drive'):
         return nodes
     nodes.append(Node(package='swerve_drive', executable='stick_drive', name='stick_drive',
-                      parameters=[ids], output='screen'))
+                      parameters=[ids, shape], output='screen'))
     if on('sim'):
         nodes.append(Node(package='swerve_drive', executable='fake_modules', name='fake_modules',
                           parameters=[ids], output='screen'))
