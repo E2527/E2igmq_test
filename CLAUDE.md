@@ -46,7 +46,7 @@
 
 - STM32 とは **USB シリアル**でつなぐ(CAN は使わない)。`can_interface: serial:auto` が、どの USB に何番がいるかを自分で覚える([docs/stm_bridge.md](docs/stm_bridge.md#usb-シリアルで何枚もつなぐ))。
 - モータードライバーは**チームの自作**(前進 PWM + 後進 PWM、3.3 V、1 枚でモーター 1 個)。
-- エンコーダは**まだ決まっていない**。`APP_COUNTS_PER_REV` は仮の値。
+- エンコーダは**まだない**(部室に在庫がない。使わずに走らせる可能性もある)。`APP_COUNTS_PER_REV` は仮の値。
 - 実機で確かめたのは、PC ⇄ Pi と、Pi ⇄ STM32 1 枚の通信まで。モーターはまだ回していない。
 
 ## 場所
@@ -80,7 +80,7 @@ PC で打つもの(Pi で打つものには「Pi」と書いた):
 | やりたいこと | コマンド |
 |---|---|
 | シミュレーション | `./sim.sh`(`omni` / `fw` / `nav` / `check` / `rviz` / `joy` を付けられる) |
-| 実機を操縦する | `./console.sh` |
+| 実機を操縦する | `./console.sh`(スティックで動かすだけの小さいものは `./stick.sh`) |
 | Pi に入る | `./pi.sh` |
 | PC と Pi の通信を調べる(読むだけ) | `./robo check` |
 | 全部のテスト | `docker compose run --rm build` |
