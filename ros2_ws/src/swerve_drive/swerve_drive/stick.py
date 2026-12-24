@@ -1,8 +1,9 @@
 """
-左スティックの倒し方から、ロボットの動き(進む・その場で回る)を決める計算.
+左スティックと十字キーから、ロボットの動き(進む・その場で回る・カニ歩き)を決める計算.
 
     真横に倒す(左右から TURN_DEG 度以内)… その場で回る(左 = 左回り、右 = 右回り)
     それ以外                               … 倒した方向に進む(向きは変えない)
+    十字キーの左右                         … 前を向いたまま真横に進む(カニ歩き。スティックより優先)
 
 ROS に依存しないので、PC だけでテストできる(test/test_stick.py)。ノードは stick_drive.py。
 モジュールごとの向きと速さは kinematics.py で求める。
@@ -12,6 +13,24 @@ import math
 
 TURN_DEG = 20.0         # 真横からこの角度 [度] までは「真横」とみなして回る
 TURN_KEEP_DEG = 5.0     # 回り始めたら、これだけ余分にずれるまで回り続ける(境目で行ったり来たりしない)
+
+# 十字キーは「押す・離す」だけで速さを加減できないので、いっぱいに倒したときの半分の速さにする
+CRAB_SCALE = 0.5
+
+
+def crab_direction(axes, buttons):
+    """
+    ゲームパッドの値(sensor_msgs/Joy)から、十字キーの左右を読む(左 = 1、右 = -1、なし = 0).
+
+    十字キーの入り方は、joy の起動のしかたで違う:
+      game_controller_node … ボタンの 13(左)と 14(右)。どのゲームパッドでも同じ(軸は 6 個)
+      joy_node             … 軸の 6(左が +)。Xbox や PlayStation のゲームパッドのとき(軸は 8 個)
+    """
+    if len(axes) == 6 and len(buttons) >= 15:
+        return bool(buttons[13]) - bool(buttons[14])
+    if len(axes) >= 8:
+        return (axes[6] > 0.5) - (axes[6] < -0.5)
+    return 0
 
 
 def stick_to_velocity(forward, left, speed, radius, deadzone=0.15, turning=False):
@@ -46,23 +65,27 @@ class StickDrive:
         self.timeout_s = timeout_s
         self.stopped = False        # 停止ボタンが押されている
         self.stick = None           # (受け取った時刻, 前, 左)
+        self.crab = 0               # 十字キーの左右(左 = 1、右 = -1)
         self.ready = False          # 一度まん中にもどしたか
         self.turning = False        # その場で回っている
         # 最後に送った向き(STM32 を起動したときの向きが 0 = 前)
         self.angles = [0.0] * len(kinematics.modules)
 
-    def on_stick(self, forward, left, now):
-        """スティックの値を受け取る(NaN などのおかしい値は捨てる)."""
+    def on_stick(self, forward, left, now, crab=0):
+        """スティックと十字キーの値を受け取る(NaN などのおかしい値は捨てる)."""
         if math.isfinite(forward) and math.isfinite(left):
             self.stick = (now, forward, left)
+            self.crab = crab
 
     def command(self, now):
         """モジュールごとの指令(ModuleCommand)の並び。止まるときは None."""
         velocity = None
         if self.stopped or self.stick is None or now - self.stick[0] > self.timeout_s:
             # 停止を解除したときや、ゲームパッドがつながり直したときに急に動かないように、
-            # 一度スティックをまん中にもどすまで動かさない
+            # 一度スティックをまん中にもどす(十字キーも離す)まで動かさない
             self.ready = False
+        elif self.crab:
+            velocity = (0.0, self.crab * self.speed * CRAB_SCALE, 0.0)
         else:
             velocity = stick_to_velocity(self.stick[1], self.stick[2], self.speed, self.radius,
                                          self.deadzone, self.turning)

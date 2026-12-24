@@ -2,7 +2,7 @@ import math
 
 import pytest
 from swerve_drive.kinematics import Module, SwerveKinematics
-from swerve_drive.stick import stick_to_velocity, StickDrive
+from swerve_drive.stick import crab_direction, stick_to_velocity, StickDrive
 
 R = 0.0275
 SPEED = 10.0 * R        # いっぱいに倒したときの速さ [m/s]
@@ -59,6 +59,49 @@ def test_edge_between_moving_and_turning_does_not_chatter():
     assert turning_at(22)           # 少しもどっても回り続ける
     assert not turning_at(27)
     assert not turning_at(22)
+
+
+@pytest.mark.parametrize('crab', [1, -1])
+def test_dpad_moves_sideways_without_turning(crab):
+    drive = make()
+    drive.on_stick(0.0, 0.0, 1.0)
+    drive.command(1.0)
+    drive.on_stick(1.0, 0.0, 1.0, crab)                 # スティックを倒していても、十字キーを優先する
+    commands = drive.command(1.0)
+    body = drive.kinematics.forward([c.angle for c in commands],
+                                    [c.wheel_speed for c in commands])
+    assert body == pytest.approx((0.0, crab * SPEED / 2, 0.0), abs=1e-6)
+    drive.on_stick(0.0, 0.0, 1.0)
+    assert drive.command(1.0) is None                   # 離すと止まる
+
+
+def test_dpad_held_at_start_does_not_move():
+    drive = make()
+    drive.on_stick(0.0, 0.0, 1.0, 1)
+    assert drive.command(1.0) is None
+    drive.on_stick(0.0, 0.0, 1.0, 0)
+    drive.command(1.0)
+    drive.on_stick(0.0, 0.0, 1.0, 1)
+    assert drive.command(1.0) is not None
+
+
+def test_crab_direction_reads_both_joy_nodes():
+    def buttons(*pressed, count=21):
+        return [int(i in pressed) for i in range(count)]
+    # game_controller_node: 軸 6 個、十字キーはボタン(11 上、12 下、13 左、14 右)
+    assert crab_direction([0.0] * 6, buttons(13)) == 1
+    assert crab_direction([0.0] * 6, buttons(14)) == -1
+    assert crab_direction([0.0] * 6, buttons(11, 12)) == 0
+    assert crab_direction([0.0] * 6, buttons(13, 14)) == 0
+    # joy_node: 十字キーは最後の 2 つの軸
+    axes = [0.0] * 8
+    axes[6] = 1.0
+    assert crab_direction(axes, buttons(count=11)) == 1
+    axes[6] = -1.0
+    assert crab_direction(axes, buttons(count=11)) == -1
+    # 十字キーがない・分からないゲームパッド
+    assert crab_direction([1.0] * 4, buttons(13, count=14)) == 0
+    assert crab_direction([], []) == 0
 
 
 def test_speed_grows_from_zero_and_is_limited():

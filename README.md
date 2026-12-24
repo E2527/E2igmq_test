@@ -77,7 +77,7 @@ git pull origin main      # 最新にする
 | IMU(ジャイロ)をオドメトリと合わせて試す | `./sim.sh imu` |
 | 物理と LiDAR を Gazebo にまかせる(重い。Gazebo が入っているときだけ) | `./sim.sh gz`(画面なしは `./sim.sh gznogui`) |
 | 実機を PC から操縦する(ロボットコンソール) | `./console.sh` |
-| ゲームパッドの左スティック 1 本で動かすだけ(小さいプログラム。真横に倒すとその場で回る) | `./stick.sh sim`(実機なし)、`./stick.sh`([使い方](ros2_ws/src/swerve_drive/README.md#スティックで動かすだけの小さいプログラム)) |
+| ゲームパッドで動かすだけの小さいプログラム(左スティックで進む・真横で回る、十字キーでカニ歩き) | `./stick.sh sim`(実機なし)、`./stick.sh`([使い方](ros2_ws/src/swerve_drive/README.md#スティックで動かすだけの小さいプログラム)) |
 | LAN ケーブルでつないだ Pi に入る | `./pi.sh`([docs/raspberry_pi.md](docs/raspberry_pi.md#pc-と-lan-ケーブルでつなぐルーターも-wi-fi-もいらない)) |
 | PC と Pi の通信がうまくいかないとき | `./robo check`(順番に調べて、直し方を日本語で出す。何も変えない。Wi-Fi のときは `.env` に `PI_HOST`) |
 | ギア比と寸法の設定画面 | `ros ros2 run swerve_drive drive_setup` |

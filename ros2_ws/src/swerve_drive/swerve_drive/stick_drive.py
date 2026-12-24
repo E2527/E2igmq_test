@@ -1,9 +1,10 @@
 """
-ゲームパッドの左スティック 1 本で、ロボットを動かすだけの小さいノード.
+ゲームパッドの左スティックと十字キーで、ロボットを動かすだけの小さいノード.
 
     joy(sensor_msgs/Joy)→ stm<ID>/command [向き rad, タイヤの速さ rad/s]
 
     倒した方向に進む。真横(左右から 20° 以内)に倒すと、その場で回る(左 = 左回り、右 = 右回り)
+    十字キーの左右で、前を向いたまま真横に進む(カニ歩き。スティックの半分の速さ)
     倒すほど速い。離すと、すぐ力を抜いて止まる
 
 自分の位置を求めることと、自動操縦はしない(それは swerve_node。同時に動かさない)。
@@ -25,11 +26,11 @@ from std_msgs.msg import Bool, Float32MultiArray
 
 from . import robot_status
 from .kinematics import Module, SwerveKinematics
-from .stick import StickDrive
+from .stick import crab_direction, StickDrive
 
 
 class StickDriveNode(Node):
-    """左スティックの倒し方を、モジュールごとの向きとタイヤの速さにして送るノード."""
+    """左スティックと十字キーを、モジュールごとの向きとタイヤの速さにして送るノード."""
 
     def __init__(self):
         """パラメータを読み、トピックとタイマーを用意する."""
@@ -57,17 +58,17 @@ class StickDriveNode(Node):
         self.create_subscription(Bool, robot_status.STOP_TOPIC, self.on_stop,
                                  robot_status.STOP_QOS)
         self.create_timer(0.02, self.update)
-        self.get_logger().info(f'左スティックで stm{ids} を動かします。離すと止まります')
+        self.get_logger().info(f'左スティックと十字キーで stm{ids} を動かします。離すと止まります')
 
     def on_joy(self, msg):
-        """スティックの値を覚えておく(軸の番号が合わないゲームパッドなら知らせる)."""
+        """スティックと十字キーの値を覚えておく(軸の番号が合わないゲームパッドなら知らせる)."""
         if max(self.axis_forward, self.axis_left) >= len(msg.axes):
             self.get_logger().error(f'スティックの軸が足りません({len(msg.axes)} 個)。'
                                     'axis_forward / axis_left を合わせてください',
                                     throttle_duration_sec=5.0)
             return
         self.drive.on_stick(msg.axes[self.axis_forward], msg.axes[self.axis_left],
-                            time.monotonic())
+                            time.monotonic(), crab_direction(msg.axes, msg.buttons))
 
     def on_stop(self, msg):
         """ロボットコンソールの停止ボタン."""
@@ -78,7 +79,8 @@ class StickDriveNode(Node):
         commands = self.drive.command(time.monotonic())
         motion = '止まっています'
         if commands is not None:
-            motion = '回っています' if self.drive.turning else '進んでいます'
+            motion = ('回っています' if self.drive.turning else
+                      'カニ歩きしています' if self.drive.crab else '進んでいます')
         if motion != self.motion:
             self.motion = motion
             self.get_logger().info(motion)

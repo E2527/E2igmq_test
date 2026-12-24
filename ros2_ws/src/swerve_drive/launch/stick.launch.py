@@ -1,5 +1,5 @@
 """
-左スティック 1 本で動かすだけの、小さい足回りを起動する(stick_drive).
+左スティックと十字キーで動かすだけの、小さい足回りを起動する(stick_drive).
 
     ros2 launch swerve_drive stick.launch.py sim:=true     # 実機なしで試す(STM32 のふりをする)
     ros2 launch swerve_drive stick.launch.py               # ゲームパッドも STM32 も、この機械につなぐ
@@ -9,6 +9,8 @@
 引数:
     sim   … true: STM32 の代わりに fake_modules を使う
     joy   … true: この機械につないだゲームパッドを読む
+    pad   … ゲームパッドを読むノード。game_controller_node(ふつう)は、どのゲームパッドでも番号が同じ。
+            ゲームパッドの種類が分からず動かないときは、pad:=joy_node にする
     drive … true: この機械で stick_drive と、STM32 との通信(stm_bridge)を動かす
 
 swerve.launch.py(Pi の drive)と同時に動かさない(同じ STM32 に、ちがう指令を送ってしまう)。
@@ -39,7 +41,8 @@ def _nodes(context):
     shape = {name: params[name] for name in ('module_x', 'module_y', 'wheel_radius')}
     nodes = []
     if on('joy'):
-        nodes.append(Node(package='joy', executable='joy_node', name='joy_node', output='screen',
+        nodes.append(Node(package='joy', executable=LaunchConfiguration('pad'),
+                          name='joy_node', output='screen',     # 名前は joy.yaml に合わせる
                           parameters=[os.path.join(share, 'config', 'joy.yaml')]))
     if not on('drive'):
         return nodes
@@ -63,6 +66,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('sim', default_value='false'),
         DeclareLaunchArgument('joy', default_value='true'),
+        DeclareLaunchArgument('pad', default_value='game_controller_node'),
         DeclareLaunchArgument('drive', default_value='true'),
         DeclareLaunchArgument(
             'can_interface', default_value=EnvironmentVariable('STM_INTERFACE', default_value='')),
