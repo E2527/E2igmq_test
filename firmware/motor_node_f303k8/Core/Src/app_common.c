@@ -31,6 +31,8 @@ static void setup_motor(motor_t *m, uint32_t pwm_channel, TIM_HandleTypeDef *rev
         .enc_sign = enc_sign,
         .dir_sign = dir_sign,
         .pid = {.kp = APP_KP, .ki = APP_KI, .kff = APP_KFF, .max_duty = APP_MAX_DUTY},
+        .open_loop = !APP_USE_ENCODER,
+        .open_loop_max = APP_OPEN_LOOP_MAX_DUTY,
     };
     enc_speed_init(&m->speed, APP_COUNTS_PER_REV, APP_SPEED_FILTER);
     motor_start(m);

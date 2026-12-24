@@ -87,6 +87,26 @@ def test_unplugged_encoder_stops_module(lib, index):
         sim.close()
 
 
+def test_without_encoder(lib):
+    # エンコーダを使わない設定なら、線がつながっていなくても、弱い出力のまま動いて止まる
+    use = protocol.PARAM_IDS['use_encoder']
+    sim = firmware_sim.SwerveSim(lib)
+    try:
+        sim.unplug_encoder(0)
+        sim.unplug_encoder(1)
+        reply = protocol.unpack_param_reply(sim.param(protocol.pack_param_request(use, 0.0)))
+        assert reply == (use, protocol.PARAM_OK, 0.0)
+        out = sim.run(math.pi / 2, 5.0, True, 3.0)
+        assert protocol.fault_of(out[:2]) == 0
+        assert abs(out[0] - math.pi / 2) < 0.05         # 見込みの向き
+        assert abs(out[2] - math.pi / 2) < 0.2          # 本当の向き(模型は見込みと同じモーター)
+        out = sim.run(math.pi / 2, 34.0, True, 2.0)
+        assert 5.0 < out[3] < 13.0                      # 出力 30 % まで(ふだんは 34 近くまで出る)
+        assert abs(sim.run(0.0, 0.0, False, 1.0)[3]) < 0.1
+    finally:
+        sim.close()
+
+
 @pytest.mark.parametrize('time_constant', [0.05, 1.0])      # 軽いロボット、とても重いロボット
 def test_encoder_guard_ignores_hard_driving(lib, time_constant):
     # 向きと速さを急に変え続けても、まちがって止まらない
@@ -177,7 +197,7 @@ def test_gains_are_saved_and_survive_a_restart(lib, tmp_path):
 
     sim = firmware_sim.SwerveSim(lib)                   # 電源を入れ直す
     try:
-        assert sim.open_store(path) == 8
+        assert sim.open_store(path) == 9
         assert ask(sim, 10)[2] == 3.0 and ask(sim, 30)[2] == 1.0
         assert ask(sim, 30, 0.0)[1] == 0                # 保存を消す
         assert not os.path.exists(path)

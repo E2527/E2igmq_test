@@ -25,9 +25,10 @@ TUNABLE = [(1, 'APP_KP'), (2, 'APP_KI'), (3, 'APP_KFF'), (4, 'APP_MAX_DUTY'),
            (12, 'APP_SWERVE_ANGLE_FF'), (13, 'APP_SWERVE_MAX_STEER_RATE')]
 FIRMWARE_ID = protocol.PARAM_IDS['firmware']
 ANGLE_ID = protocol.PARAM_IDS['angle']
+ENCODER_ID = protocol.PARAM_IDS['use_encoder']
 FAULT_ID = protocol.PARAM_IDS['fault']
 STORE_ID = protocol.PARAM_IDS['store']
-READ_IDS = [FIRMWARE_ID] + [pid for pid, _ in TUNABLE] + [ANGLE_ID, FAULT_ID, STORE_ID]
+READ_IDS = [FIRMWARE_ID] + [pid for pid, _ in TUNABLE] + [ANGLE_ID, ENCODER_ID, FAULT_ID, STORE_ID]
 
 
 def store_text(entry):
@@ -41,6 +42,20 @@ def store_text(entry):
     if status != protocol.PARAM_OK:
         return '保存の様子: ' + protocol.PARAM_STATUS_TEXT.get(status, f'結果 {status}')
     return '保存の様子: ' + protocol.STORE_TEXT.get(int(round(value)), f'{value:g}')
+
+
+def encoder_text(entry):
+    """エンコーダを使っているかの文(entry は (値, 結果, 何秒前)。なければ None)."""
+    if entry is None:
+        return 'エンコーダ: --'
+    value, status, _age = entry
+    if status == protocol.PARAM_UNKNOWN:
+        return 'エンコーダ: 切り替えられません(古い版のファームウェア。書き込み直すと使えます)'
+    if status != protocol.PARAM_OK:
+        return 'エンコーダ: ' + protocol.PARAM_STATUS_TEXT.get(status, f'結果 {status}')
+    if value >= 0.5:
+        return 'エンコーダ: 使っています'
+    return 'エンコーダ: 使っていません(弱い出力で回します。表示される速さと向きは見込みの値)'
 
 
 def fault_text(entry):
@@ -146,6 +161,24 @@ class TuneTab(QScrollArea):
         angle_layout.addWidget(hint)
         column.addWidget(self.angle_group)
 
+        encoder = QGroupBox('エンコーダを使う・使わない')
+        encoder_layout = QVBoxLayout(encoder)
+        self.encoder_label = QLabel('エンコーダ: --')
+        self.encoder_label.setWordWrap(True)
+        encoder_layout.addWidget(self.encoder_label)
+        encoder_buttons = QHBoxLayout()
+        for text, use in (('使う', True), ('使わない', False)):
+            button = QPushButton(text)
+            button.setFocusPolicy(Qt.NoFocus)
+            button.clicked.connect(lambda _=False, u=use: self.set_encoder(u))
+            encoder_buttons.addWidget(button)
+        encoder_layout.addLayout(encoder_buttons)
+        encoder_hint = QLabel('モーターが止まっているときだけ変えられます。電源を切っても残すには、下の'
+                              '「STM32 に保存」を押します(押さないと、書き込んだときの設定にもどる)。')
+        encoder_hint.setWordWrap(True)
+        encoder_layout.addWidget(encoder_hint)
+        column.addWidget(encoder)
+
         fault = QGroupBox('エンコーダの見張り(回ったと測れないと、STM32 が自分で止まる)')
         fault_layout = QVBoxLayout(fault)
         self.fault_label = QLabel('様子: --')
@@ -240,6 +273,19 @@ class TuneTab(QScrollArea):
         self.message = f'{name} = {value:g} を ' + '、'.join(f'stm{i}' for i in targets) + ' に送りました'
         return targets
 
+    def set_encoder(self, use):
+        """エンコーダを使うかどうかを変える(まちがえると危ないので、先に確かめる)."""
+        if use:
+            title = 'エンコーダを使う'
+            text = ('エンコーダはつながっていますか。\nつながっていないと、止まるまでの 0.5〜2 秒、'
+                    'モーターが全力近くで回ります')
+        else:
+            title = 'エンコーダを使わない'
+            text = ('タイヤは浮いていますか。\n速さと向きを測らないので、モーターの確認だけに使います'
+                    '(走らせない)')
+        if QMessageBox.question(self, title, text) == QMessageBox.Yes:
+            self.send(ENCODER_ID, 1.0 if use else 0.0)
+
     def clear_fault(self):
         """故障で止まった STM32 を、また動けるようにする(急に動くことがあるので、先に確かめる)."""
         answer = QMessageBox.question(
@@ -316,6 +362,7 @@ class TuneTab(QScrollArea):
         self.angle_group.setVisible(kind == 'swerve')
         if angle is not None and angle[1] == protocol.PARAM_OK:
             self.angle_label.setText(f'今の向き: {angle[0]:+.3f} rad({angle[0] * 57.2958:+.1f}°)')
+        self.encoder_label.setText(encoder_text(values.get(ENCODER_ID)))
         self.fault_label.setText(fault_text(values.get(FAULT_ID)))
         self.store_label.setText(store_text(values.get(STORE_ID)))
         self.config.setPlainText(config_text(values))

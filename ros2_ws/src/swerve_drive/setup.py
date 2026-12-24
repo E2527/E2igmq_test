@@ -29,6 +29,7 @@ setup(
     entry_points={
         'console_scripts': [
             'swerve_node = swerve_drive.swerve_node:main',
+            'stick_drive = swerve_drive.stick_drive:main',
             'fake_modules = swerve_drive.fake_modules:main',
             'firmware_modules = swerve_drive.firmware_modules:main',
             'robot_console = swerve_drive.robot_console:main',

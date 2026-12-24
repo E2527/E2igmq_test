@@ -105,6 +105,24 @@ static void set_angle(void *ctx, float v)
     swerve_set_angle(CTX(ctx)->module, v);
 }
 
+/* エンコーダを使うか(1 / 0)。回っている途中で変えると急に速さが変わるので、止まっているときだけ変える
+ * (変えられなかったときは、返事の「今の値」が前のままになる) */
+static float get_use_encoder(void *ctx)
+{
+    control_params_ctx_t *c = CTX(ctx);
+    return c->open_loop[0] != NULL && *c->open_loop[0] ? 0.0f : 1.0f;
+}
+
+static void set_use_encoder(void *ctx, float v)
+{
+    control_params_ctx_t *c = CTX(ctx);
+    for (int i = 0; i < 2 && c->idle; i++) {
+        if (c->open_loop[i] != NULL) {
+            *c->open_loop[i] = v < 0.5f;
+        }
+    }
+}
+
 /* エンコーダの故障で止めたモーター。0 を書くと、故障を消してまた動けるようにする(線を直してから) */
 static float get_fault(void *ctx)
 {
@@ -126,6 +144,7 @@ static void set_fault(void *ctx, float v)
     {PARAM_ID_SPEED_KI, 0.0f, 50.0f, get_ki, set_ki},                           \
     {PARAM_ID_SPEED_KFF, 0.0f, 1.0f, get_kff, set_kff},                         \
     {PARAM_ID_MAX_DUTY, 0.0f, 1.0f, get_max_duty, set_max_duty},                \
+    {PARAM_ID_USE_ENCODER, 0.0f, 1.0f, get_use_encoder, set_use_encoder},       \
     {PARAM_ID_FAULT, 0.0f, 0.0f, get_fault, set_fault},                         \
     {PARAM_ID_STORE, 0.0f, 1.0f, get_store, set_store}
 

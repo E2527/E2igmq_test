@@ -41,6 +41,8 @@ typedef struct {
     /* 制御(初期化前に設定する) */
     speed_pid_t pid;
     enc_speed_t speed;
+    bool open_loop;         /* true ならエンコーダを使わず、見込みだけで回す(speed と delta も見込みの値) */
+    float open_loop_max;    /* そのときのデューティ比の上限(0〜1) */
 
     /* 内部の状態 */
     uint16_t last_count;

@@ -77,3 +77,14 @@ float speed_pid_update(speed_pid_t *p, float target, float measured, float dt)
     p->integral = clampf(integral, -p->max_duty, p->max_duty);
     return clampf(out, -p->max_duty, p->max_duty);
 }
+
+float open_loop_duty(const speed_pid_t *p, float target, float limit)
+{
+    float max = p->max_duty < limit ? p->max_duty : limit;
+    return clampf(p->kff * target, -max, max);
+}
+
+float open_loop_speed(const speed_pid_t *p, float duty)
+{
+    return p->kff > 0.0f ? duty / p->kff : 0.0f;    /* 0 で割らないように */
+}

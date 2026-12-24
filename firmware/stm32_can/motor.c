@@ -90,7 +90,12 @@ float motor_measure(motor_t *m, float dt)
     int32_t delta = enc_delta16(now, m->last_count) * m->enc_sign;
     m->last_count = now;
     m->delta = (float)delta * m->speed.rad_per_count;     /* 回った角度 [rad](スワーブの向きに使う) */
-    return enc_speed_update(&m->speed, delta, dt);
+    enc_speed_update(&m->speed, delta, dt);
+    if (m->open_loop) {     /* エンコーダを使わない: 最後に出したデューティ比から見込む */
+        m->speed.speed = open_loop_speed(&m->pid, m->duty);
+        m->delta = m->speed.speed * dt;
+    }
+    return m->speed.speed;
 }
 
 void motor_control(motor_t *m, float target, bool enabled, float dt)
@@ -98,6 +103,11 @@ void motor_control(motor_t *m, float target, bool enabled, float dt)
     if (!enabled) {     /* 止めるとき: 積分も捨てる(次に動かすとき、前の積分で急に回らないように) */
         speed_pid_reset(&m->pid);
         motor_set_duty(m, 0.0f);
+        return;
+    }
+    if (m->open_loop) {
+        speed_pid_reset(&m->pid);
+        motor_set_duty(m, open_loop_duty(&m->pid, target, m->open_loop_max));
         return;
     }
     motor_set_duty(m, speed_pid_update(&m->pid, target, m->speed.speed, dt));

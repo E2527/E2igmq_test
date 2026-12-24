@@ -54,4 +54,13 @@ void speed_pid_reset(speed_pid_t *p);
 /* デューティ比(-max_duty〜max_duty)を返す */
 float speed_pid_update(speed_pid_t *p, float target, float measured, float dt);
 
+/*
+ * エンコーダを使わないとき(速さを測れない): 目標の速さから、見込み(kff)だけでデューティ比を決める。
+ * 測った速さで直さないので、線が抜けていても出力が上がり続けることはない。limit … 上限(0〜1。max_duty も守る)
+ */
+float open_loop_duty(const speed_pid_t *p, float target, float limit);
+
+/* エンコーダを使わないときの、出したデューティ比から見込んだ速さ [rad/s](本当の速さではない) */
+float open_loop_speed(const speed_pid_t *p, float duty);
+
 #endif /* SPEED_PID_H */

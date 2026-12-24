@@ -763,7 +763,7 @@ static void test_param_store_roundtrip(void)
 
     swerve_set_angle(&module, 1.0f);                               /* 向きは保存しない */
     boot_swerve(pid, &module, &ctx, &table, 0.02f);                /* 電源を入れ直す */
-    CHECK(control_params_load(&ctx) == 8);                         /* 速度 4 個 + 向き 4 個 */
+    CHECK(control_params_load(&ctx) == 9);                         /* 速度 4 個 + エンコーダ + 向き 4 個 */
     CHECK(pid[0].kp == 0.04f && pid[1].kp == 0.04f && module.cfg.angle_kd == 0.3f);
     CHECK(module.angle == 0.0f);
     CHECK(store_state(&table) == PARAM_STORE_SAVED);
@@ -773,7 +773,7 @@ static void test_param_store_roundtrip(void)
     CHECK(pid[0].kp == 0.03f && store_state(&table) == PARAM_STORE_DEFAULTS);
 
     boot_swerve(pid, &module, &ctx, &table, 0.02f);
-    CHECK(control_params_load(&ctx) == 8);
+    CHECK(control_params_load(&ctx) == 9);
     ctx.idle = true;
     write_request(req, PARAM_ID_STORE, 0.0f);                      /* 保存を消す */
     params_handle(&table, req, 8, reply);
@@ -805,7 +805,7 @@ static void test_param_store_rejects_broken_data(void)
     pid[0].kp = pid[1].kp = 0.05f;
     uint8_t buf[PARAM_STORE_BYTES];
     uint32_t len = param_store_pack(&table, defaults, buf, sizeof(buf));
-    CHECK(len == 12u + 8u * 8u + 4u);
+    CHECK(len == 12u + 9u * 8u + 4u);
     CHECK(param_store_pack(&table, defaults, buf, 10) == 0);       /* 入らない */
     len = param_store_pack(&table, defaults, buf, sizeof(buf));
 
@@ -814,12 +814,12 @@ static void test_param_store_rejects_broken_data(void)
     CHECK(param_store_load(&table, defaults, buf, sizeof(buf)) == PARAM_STORE_EMPTY);
     CHECK(pid[0].kp == 0.02f);
     buf[20] ^= 0x01u;
-    CHECK(param_store_load(&table, defaults, buf, sizeof(buf)) == 8 && pid[0].kp == 0.05f);
+    CHECK(param_store_load(&table, defaults, buf, sizeof(buf)) == 9 && pid[0].kp == 0.05f);
 
     /* モーター 2 個の基板で読むと、向きのゲインは使わない(その基板にない番号) */
     control_params_ctx_t motors = {.pid = {&pid[0], &pid[1]}, .module = NULL};
     control_params_init(&table, &motors);
-    CHECK(param_store_load(&table, defaults, buf, sizeof(buf)) == 4);
+    CHECK(param_store_load(&table, defaults, buf, sizeof(buf)) == 5);
 
     CHECK(param_store_crc32((const uint8_t *)"123456789", 9) == 0xCBF43926u);   /* CRC-32 の決まりの値 */
 }
@@ -928,6 +928,53 @@ static void test_fault_param(void)
     CHECK(reply[1] == PARAM_OK && g.fault == 0u && reply_value(reply) == 0.0f);
 }
 
+/* ---------------- エンコーダを使わない ---------------- */
+
+static void test_open_loop(void)
+{
+    motor_t m;
+    plant_t pl = {0};
+    encoder_guard_t g;
+    make_motor(&m, 1, 1);
+    m.open_loop = true;
+    m.open_loop_max = 0.3f;
+    motor_start(&m);
+    encoder_guard_init(&g, 0.5f);
+    /* 線が抜けていても出力は見込みのまま上がらず、見張りも止めない */
+    CHECK(run_guarded(&m, &pl, &g, 6.0f, 3.0f, 0) < 0.0f);
+    CHECK(fabsf(m.duty - 6.0f / PLANT_K) < 1e-4f && fabsf(pl.speed - 6.0f) < 0.1f);
+    CHECK(fabsf(m.speed.speed - 6.0f) < 0.01f);                       /* 返す速さは見込みの値 */
+    CHECK(run_guarded(&m, &pl, &g, -100.0f, 1.0f, 0) < 0.0f);
+    CHECK(fabsf(m.duty + 0.3f) < 1e-4f);                              /* どれだけ頼まれても上限まで */
+    m.pid.max_duty = 0.1f;                                            /* ふだんの上限のほうが小さければ */
+    motor_update(&m, 100.0f, true, 0.001f);
+    CHECK(fabsf(m.duty - 0.1f) < 1e-4f);
+    motor_update(&m, 100.0f, false, 0.001f);                          /* 指令が途切れたら止まる */
+    CHECK(m.duty == 0.0f && motor_measure(&m, 0.001f) == 0.0f && m.delta == 0.0f);
+    m.pid.kff = 0.0f;                                                 /* 0 で割らない */
+    CHECK(open_loop_speed(&m.pid, 0.3f) == 0.0f && open_loop_duty(&m.pid, 5.0f, 0.3f) == 0.0f);
+}
+
+static void test_use_encoder_param(void)
+{
+    speed_pid_t pid[2] = {{.max_duty = 0.95f}, {.max_duty = 0.95f}};
+    bool open_loop[2] = {false, false};
+    control_params_ctx_t ctx = {.pid = {&pid[0], &pid[1]}, .open_loop = {&open_loop[0], &open_loop[1]},
+                                .idle = false};
+    param_table_t table;
+    control_params_init(&table, &ctx);
+    uint8_t req[8], reply[8];
+    write_request(req, PARAM_ID_USE_ENCODER, 0.0f);
+    params_handle(&table, req, 8, reply);                          /* 回っているときは変えない */
+    CHECK(reply_value(reply) == 1.0f && !open_loop[0] && !open_loop[1]);
+    ctx.idle = true;
+    params_handle(&table, req, 8, reply);
+    CHECK(reply[1] == PARAM_OK && reply_value(reply) == 0.0f && open_loop[0] && open_loop[1]);
+    write_request(req, PARAM_ID_USE_ENCODER, 1.0f);
+    params_handle(&table, req, 8, reply);
+    CHECK(reply_value(reply) == 1.0f && !open_loop[0] && !open_loop[1]);
+}
+
 int main(void)
 {
     struct {
@@ -946,6 +993,8 @@ int main(void)
         {"encoder_guard_stops_motor", test_encoder_guard_stops_motor},
         {"encoder_guard_ignores_normal_driving", test_encoder_guard_ignores_normal_driving},
         {"fault_param", test_fault_param},
+        {"open_loop", test_open_loop},
+        {"use_encoder_param", test_use_encoder_param},
         {"swerve_mix_and_measure", test_swerve_mix_and_measure},
         {"swerve_shortest_turn_and_cosine", test_swerve_shortest_turn_and_cosine},
         {"swerve_saturation_prefers_steering", test_swerve_saturation_prefers_steering},

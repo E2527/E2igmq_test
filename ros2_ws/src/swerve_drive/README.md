@@ -50,11 +50,13 @@ STM32 から返ってくる実際の向きと速さから、ロボットがど�
 | `swerve_drive/firmware_modules.py` | 実機の代わりに、**STM32 のファームウェアをそのまま動かして**モジュールのふりをする(`firmware:=true`) |
 | `swerve_drive/firmware_sim.py` | `firmware/sim/firmware_sim.c` とファームウェアの部品を gcc でビルドして呼ぶ |
 | `swerve_drive/fake_modules.py` | 実機の代わりに、モジュールのふりをする(向きはゆっくり回り、タイヤは少し遅れて追いつく) |
+| `swerve_drive/stick_drive.py` / `stick.py` | 左スティック 1 本で、進む・その場で回るだけの小さいノード(`./stick.sh`。計算は `stick.py`) |
 | `config/swerve.yaml` | **ロボットに合わせて書き換える設定**(モジュールの位置、タイヤの半径、ID など) |
 | `config/joy.yaml` | ゲームパッドのボタンとスティックの割り当て |
 | `config/swerve.rviz` | rviz2 の表示設定(上から見た図) |
 | `launch/swerve.launch.py` | ロボット側(足回り一式)を起動する。`sim:=true` で実機なしでも |
 | `launch/teleop.launch.py` | PC 側(ロボットコンソール + ゲームパッド)を起動する |
+| `launch/stick.launch.py` | `stick_drive` と、ゲームパッド・STM32 との通信だけを起動する |
 | `launch/drive_common.launch.py` | スワーブとオムニで共通の部分(シミュレーションの世界、`cmd_vel_mux`、自動操縦、teleop) |
 | `swerve_drive/battery_monitor.py` / `battery.py` | バッテリーの電圧を見て、低くなったら `/diagnostics` で知らせる(計算は `battery.py`、`test/test_battery.py`) |
 | `swerve_drive/cmd_vel_mux.py` / `cmd_mux.py` | 手で操縦する指令と自動操縦の指令をまとめて `/cmd_vel` に出す(手が優先。計算は `cmd_mux.py`、`test/test_cmd_mux.py`) |
@@ -328,6 +330,51 @@ ros2 launch swerve_drive teleop.launch.py joy:=false   # コンソールだけ(W
 ```bash
 ros2 launch swerve_drive swerve.launch.py joy:=true
 ```
+
+## スティックで動かすだけの小さいプログラム
+
+ゲームパッドの**左スティック 1 本で、進む・その場で回る**だけのプログラムです(`./stick.sh`)。
+
+```
+ゲームパッド ─ joy ─▶ stick_drive ─ stm1〜3/command [向き, タイヤの速さ] ─▶ stm_bridge ─▶ STM32 × 3
+```
+
+| スティック | ロボット |
+|---|---|
+| 前・後ろ・ななめに倒す | その方向に動く。倒すほど速い(いっぱいで約 0.28 m/s) |
+| **真横に倒す**(左右から 20° 以内) | **その場で回る**。左に倒すと左回り、右に倒すと右回り(いっぱいで 1 周 約 3.5 秒) |
+| 離す | すぐ力を抜いて止まる |
+
+- 真横に進むこと(カニ歩き)、進みながら回ること、位置を求めること、自動操縦はできません。使うときは今までの `./console.sh` です。
+- 「真横」とみなす角度は、`stick.py` の `TURN_DEG` で変えられます。
+- エンコーダがないときは、**`ENCODER=0` で書き込んだ STM32** で使います([firmware の README](../../../firmware/motor_node_f303k8/README.md#エンコーダを使わないとき))。向きは見込みなので、走るほど車輪の向きがずれます。ずれたら止めて、モジュールを手で前に向けてから、STM32 をリセットします(黒いボタン)。
+- LB は押さなくても動きます。はじめと、停止ボタンを解除したあと、ゲームパッドがつながり直したあとは、**一度スティックをまん中にもどすまで動きません**。
+
+**実機なしで試す**(PC。向きと速さが画面に出る)
+
+```bash
+./stick.sh sim
+```
+
+**実機:ゲームパッドも STM32 も PC につなぐ**(タイヤを浮かせて試す)
+
+```bash
+./stick.sh
+```
+
+**実機:STM32 は Pi、ゲームパッドは PC につなぐ**
+
+いつもの足回り(`drive`)と一緒に動かすと、同じ STM32 に別々の指令を送ってしまうので、先に止めます。
+
+```bash
+# Pi で
+docker compose --profile robot stop drive
+docker compose --profile robot run --rm drive ros2 launch swerve_drive stick.launch.py joy:=false
+# PC で
+./stick.sh pad
+```
+
+違う方向に動くときは、`ros2 topic echo /joy` でスティックの番号を見て、`stick_drive.py` の `axis_forward` / `axis_left` を合わせます。速さは `max_wheel_speed` です。
 
 ## ギア比と寸法を入れる(設定画面)
 

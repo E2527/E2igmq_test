@@ -49,6 +49,8 @@ typedef struct {
     /* ファームウェアと同じ部品 */
     enc_speed_t enc[2];
     speed_pid_t pid[2];
+    bool open_loop[2];      /* エンコーダを使わない(見込みで回す) */
+    float duty[2];          /* 最後に出したデューティ比 */
     float measured[2];      /* ファームウェアが測った速さ [rad/s] */
     float delta[2];         /* ファームウェアが測った、回った角度 [rad] */
     encoder_guard_t guard;
@@ -113,11 +115,13 @@ static fw_sim_t *create(float no_load_speed, float time_constant)
         enc_speed_init(&s->enc[i], APP_COUNTS_PER_REV, APP_SPEED_FILTER);
         s->pid[i] = (speed_pid_t){.kp = APP_KP, .ki = APP_KI, .kff = APP_KFF, .max_duty = APP_MAX_DUTY};
         speed_pid_reset(&s->pid[i]);
+        s->open_loop[i] = !APP_USE_ENCODER;
     }
     encoder_guard_init(&s->guard, APP_ENCODER_LOST_MS / 1000.0f);
     memset(s->store, 0xFF, sizeof(s->store));
     s->storage = (param_storage_t){store_read, store_write, store_erase, s};
     s->params_ctx = (control_params_ctx_t){.pid = {&s->pid[0], &s->pid[1]}, .module = NULL,
+                                           .open_loop = {&s->open_loop[0], &s->open_loop[1]},
                                            .guard = &s->guard,
                                            .storage = &s->storage, .idle = true};   /* 止まっている */
     control_params_init(&s->params, &s->params_ctx);
@@ -136,6 +140,11 @@ static void measure(fw_sim_t *s)
         }
         s->delta[i] = (float)delta * s->rad_per_count;
         s->measured[i] = enc_speed_update(&s->enc[i], delta, SIM_DT);
+        if (s->open_loop[i]) {
+            s->enc[i].speed = open_loop_speed(&s->pid[i], s->duty[i]);
+            s->measured[i] = s->enc[i].speed;
+            s->delta[i] = s->measured[i] * SIM_DT;
+        }
     }
 }
 
@@ -144,12 +153,16 @@ static void control(fw_sim_t *s, const float target[2], int running)
 {
     for (int i = 0; i < 2; i++) {
         float duty = 0.0f;
-        if (running) {
+        if (running && s->open_loop[i]) {
+            speed_pid_reset(&s->pid[i]);
+            duty = open_loop_duty(&s->pid[i], target[i], APP_OPEN_LOOP_MAX_DUTY);
+        } else if (running) {
             duty = speed_pid_update(&s->pid[i], target[i], s->measured[i], SIM_DT);
         } else {
             speed_pid_reset(&s->pid[i]);
         }
         duty = duty > 1.0f ? 1.0f : (duty < -1.0f ? -1.0f : duty);
+        s->duty[i] = duty;
         encoder_guard_update(&s->guard, i, duty, s->pid[i].max_duty, s->measured[i],
                              s->delta[i], SIM_DT);
         plant_t *p = &s->plant[i];
